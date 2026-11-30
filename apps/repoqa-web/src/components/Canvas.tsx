@@ -235,7 +235,7 @@ export function Canvas({
                   type="button"
                   data-testid="canvas-back-to-dashboard"
                   onClick={onBackToDashboard}
-                  className="rounded-md border border-line bg-surface px-2 py-0.5 text-xs text-muted hover:border-accent/40 hover:text-accent"
+                  className="inline-flex min-h-[44px] items-center rounded-md border border-line bg-surface px-2 text-xs text-muted hover:border-accent/40 hover:text-accent"
                 >
                   ← 返回看板
                 </button>
@@ -462,7 +462,7 @@ export function Canvas({
                     type="button"
                     data-testid="empty-load-sample"
                     onClick={() => void onLoadSample()}
-                    className="mt-3 rounded-md bg-accent px-4 py-2.5 text-sm font-medium text-canvas hover:opacity-90"
+                    className="mt-3 inline-flex min-h-[44px] items-center rounded-md bg-accent px-4 text-sm font-medium text-canvas hover:opacity-90"
                   >
                     载入示例项目（一键）
                   </button>
@@ -513,7 +513,7 @@ export function Canvas({
                       type="button"
                       data-testid="empty-try-snippet"
                       onClick={onTrySnippet}
-                      className="rounded-md border border-line bg-surface px-4 py-2.5 text-sm font-medium text-ink hover:border-accent"
+                      className="inline-flex min-h-[44px] items-center rounded-md border border-line bg-surface px-4 text-sm font-medium text-ink hover:border-accent"
                     >
                       粘贴一段代码看看
                     </button>
@@ -604,7 +604,7 @@ function FlowCards({
               type="button"
               data-testid="flow-card"
               ref={idx === flashIndex ? flashRef : undefined}
-              className={`min-w-0 flex-1 rounded-md border border-line bg-surface p-2 text-left hover:border-accent/50 ${
+              className={`min-h-[44px] min-w-0 flex-1 rounded-md border border-line bg-surface p-2 text-left hover:border-accent/50 ${
                 flash ? 'focus-flash' : ''
               }`}
               onClick={() => onNavigate?.(anchor.file, anchor.line, undefined, anchor.symbol)}
