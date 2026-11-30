@@ -256,6 +256,25 @@ export function Inspector({
     };
   }, [glow, file, editorReady, editorMount]);
 
+  // 证据面（ADR-0021 修订）— 窄屏抽屉的键盘出口：Esc 与「关闭按钮 / 遮罩」
+  // 走同一动作。仅在 Inspector 以离屏抽屉形态呈现（<768px）时生效：桌面常驻
+  // 面板不因误触 Esc 而整块消失。已被更上层对话框消费的 Esc 不重复处理。
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented) return;
+      const drawer =
+        typeof window.matchMedia === 'function'
+          ? window.matchMedia('(max-width: 767px)').matches
+          : typeof window.innerWidth === 'number' && window.innerWidth < 768;
+      if (!drawer) return;
+      event.preventDefault();
+      onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open, onClose]);
+
   return (
     <aside
       data-testid="inspector"
@@ -568,11 +587,11 @@ export function EvidencePanel({
           type="button"
           data-testid="evidence-mcp-command"
           onClick={() => void handleCopy()}
-          title="复制等价调用（只生成文本，不执行）"
+          title={clipboardPayload}
           className="mt-1 flex min-h-[44px] w-full flex-col items-start justify-center gap-0.5 rounded border border-line bg-subtle px-2 py-1 text-left hover:border-accent/50"
         >
           <span className="w-full truncate font-mono text-micro text-accent">{command}</span>
-          <span className="text-micro text-muted">MCP · {MCP_TRACE_TOOL}（点击复制）</span>
+          <span className="text-micro text-muted">MCP: {MCP_TRACE_TOOL}（点击复制）</span>
         </button>
       ) : (
         <p data-testid="evidence-mcp-command" className="mt-1 text-micro text-muted">
@@ -643,7 +662,7 @@ export function ReverseDepsPanel({
               {state.result.callers.map((caller, idx) => (
                 <div
                   key={`${caller.file}-${caller.line}-${caller.callLine ?? 'x'}-${idx}`}
-                  className="flex min-w-0 items-stretch gap-1"
+                  className="flex w-full min-w-0 items-stretch gap-1"
                 >
                   <button
                     type="button"
@@ -652,13 +671,16 @@ export function ReverseDepsPanel({
                       onOpenCaller?.(caller.file, caller.callLine ?? caller.line, undefined, caller.method)
                     }
                     title={`${caller.method} · ${caller.file}:${caller.callLine ?? caller.line}`}
-                    className="inline-flex min-h-[44px] items-center rounded border border-line bg-surface px-1.5 font-mono text-micro text-accent hover:border-accent/50"
+                    className="inline-flex min-h-[44px] min-w-0 max-w-[55%] items-center overflow-hidden rounded border border-line bg-surface px-1.5 font-mono text-micro text-accent hover:border-accent/50"
                   >
-                    {caller.method} · {caller.file.split(/[\\/]/).pop()} L
-                    {caller.callLine ?? caller.line}
+                    <span className="min-w-0 truncate">
+                      {caller.method} · {caller.file.split(/[\\/]/).pop()} L
+                      {caller.callLine ?? caller.line}
+                    </span>
                   </button>
                   {/* 证据面：`file:line` 可点击锚点（ReverseCaller.file + line），
-                      与调用点行（callLine）区分——后者是跳转位置，前者是声明证据。 */}
+                      与调用点行（callLine）区分——后者是跳转位置，前者是声明证据。
+                      长路径在窄抽屉里截断显示，完整值保留在 title 中可查。 */}
                   <button
                     type="button"
                     data-testid="reverse-deps-caller-anchor"
@@ -666,9 +688,11 @@ export function ReverseDepsPanel({
                       onOpenCaller?.(caller.file, caller.line, undefined, caller.method)
                     }
                     title={`${caller.file}:${caller.line}`}
-                    className="inline-flex min-h-[44px] min-w-0 items-center rounded border border-line bg-surface px-1.5 font-mono text-micro text-accent hover:border-accent/50"
+                    className="inline-flex min-h-[44px] min-w-0 flex-1 items-center overflow-hidden rounded border border-line bg-surface px-1.5 font-mono text-micro text-accent hover:border-accent/50"
                   >
-                    {caller.file}:{caller.line}
+                    <span className="min-w-0 truncate">
+                      {caller.file}:{caller.line}
+                    </span>
                   </button>
                 </div>
               ))}

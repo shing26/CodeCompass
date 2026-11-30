@@ -314,7 +314,10 @@ export function Canvas({
               </span>
             </div>
           </div>
-          {traceSteps && traceSteps.length > 1 && (
+          {/* 证据面（ADR-0021 修订）— 单跳链路同样要有证据条：此前 `> 1` 的判据
+              来自「步骤导航」时代，会让没有任何静态出边的符号（如纯函数）连
+              file:line 与状态解释都看不到。`> 0` 时首/末跳按钮自然同时禁用。 */}
+          {traceSteps && traceSteps.length > 0 && (
             <div
               data-testid="trace-strip"
               className="border-t border-line bg-surface/95 px-3 py-1.5 backdrop-blur"

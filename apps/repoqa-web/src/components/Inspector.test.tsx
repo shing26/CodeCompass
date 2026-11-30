@@ -695,3 +695,91 @@ describe('证据面：反向依赖 file:line 锚点（codecompass-surface-202612
     );
   });
 });
+
+/* 证据面回归（round 2）— 窄屏抽屉 Esc、截断命令的全文 tooltip、长路径锚点。 */
+describe('证据面：窄屏抽屉键盘出口（round 2）', () => {
+  afterEach(() => {
+    delete (window as { matchMedia?: unknown }).matchMedia;
+  });
+
+  it('closes the off-canvas drawer on Escape', () => {
+    const onClose = vi.fn();
+    Object.defineProperty(window, 'matchMedia', {
+      configurable: true,
+      value: () => ({ matches: true })
+    });
+    render(<Inspector {...baseProps({ open: true, onClose })} />);
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('ignores Escape when the inspector renders as the docked desktop panel', () => {
+    const onClose = vi.fn();
+    Object.defineProperty(window, 'matchMedia', {
+      configurable: true,
+      value: () => ({ matches: false })
+    });
+    render(<Inspector {...baseProps({ open: true, onClose })} />);
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(onClose).not.toHaveBeenCalled();
+  });
+});
+
+describe('证据面：截断文本仍可读全文（round 2）', () => {
+  it('exposes the exact copy payload as the command tooltip', () => {
+    render(
+      <Inspector
+        {...baseProps({
+          repo: evidenceRepo,
+          file: 'src/main/java/OwnerController.java',
+          text: 'content',
+          symbolName: 'listOrders'
+        })}
+      />
+    );
+    const command = screen.getByTestId('evidence-mcp-command');
+    expect(command).toHaveAttribute(
+      'title',
+      'codecompass trace listOrders C:/projects/spring-petclinic --json\nMCP: codecompass_trace_call_chain'
+    );
+    expect(command).toHaveTextContent('MCP: codecompass_trace_call_chain');
+  });
+
+  it('keeps the full file:line in the caller anchor title for long paths', () => {
+    const longCaller = {
+      file: 'apps/repoqa-web/src/components/ArchitectureDeltaView.tsx',
+      method: 'renderDelta',
+      line: 41,
+      callLine: 349
+    };
+    render(
+      <Inspector
+        {...baseProps({
+          file: 'apps/repoqa-web/src/client/statusLabel.ts',
+          text: 'content',
+          symbolName: 'statusLabel',
+          reverseDeps: {
+            result: {
+              repoId: 'r1',
+              target: { name: 'statusLabel', file: 'x', line: 1 },
+              callers: [longCaller],
+              count: 1,
+              fallback: false
+            },
+            loading: false,
+            error: null
+          }
+        })}
+      />
+    );
+    const anchor = screen.getByTestId('reverse-deps-caller-anchor');
+    expect(anchor).toHaveTextContent(
+      'apps/repoqa-web/src/components/ArchitectureDeltaView.tsx:41'
+    );
+    expect(anchor).toHaveAttribute(
+      'title',
+      'apps/repoqa-web/src/components/ArchitectureDeltaView.tsx:41'
+    );
+    expect(anchor.querySelector('.truncate')).not.toBeNull();
+  });
+});

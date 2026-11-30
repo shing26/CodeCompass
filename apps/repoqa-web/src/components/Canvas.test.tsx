@@ -427,3 +427,25 @@ describe('证据面：链路证据条（codecompass-surface-20261201）', () => 
     );
   });
 });
+
+/* 证据面回归（round 2）— 单跳链路也必须给出 file:line 与状态解释：
+ * 无静态出边的符号（纯函数）此前因 `length > 1` 判据整条证据条消失。 */
+describe('证据面：单跳链路证据条（round 2）', () => {
+  it('renders the evidence strip and explains the hop for a single-step trace', () => {
+    renderCanvas({
+      anchors: [{ file: 'src/solo.ts', line: 2, symbol: 'pureFn' }],
+      traceSteps: [
+        { file: 'src/solo.ts', line: 10, lineEnd: 12, symbol: 'pureFn', status: 'VERIFIED' }
+      ]
+    });
+    const strip = screen.getByTestId('trace-strip');
+    expect(strip).toBeInTheDocument();
+    expect(screen.getByTestId('trace-step-label')).toHaveTextContent('步骤 1/1');
+    expect(screen.getByTestId('trace-step-evidence')).toHaveTextContent('src/solo.ts:10-12');
+    expect(screen.getByTestId('trace-step-status-note')).toHaveTextContent('静态可判定');
+    expect(screen.getByTestId('trace-step-announce')).toHaveTextContent('第 1/1 跳：pureFn 已验证');
+    // 首/末跳同时成立：两个导航按钮都禁用。
+    expect(screen.getByTestId('trace-step-prev')).toBeDisabled();
+    expect(screen.getByTestId('trace-step-next')).toBeDisabled();
+  });
+});
