@@ -723,6 +723,43 @@ describe('证据面：窄屏抽屉键盘出口（round 2）', () => {
     fireEvent.keyDown(window, { key: 'Escape' });
     expect(onClose).not.toHaveBeenCalled();
   });
+
+  it('does not close the drawer while an aria-modal dialog owns Escape', () => {
+    const onClose = vi.fn();
+    Object.defineProperty(window, 'matchMedia', {
+      configurable: true,
+      value: () => ({ matches: true })
+    });
+    const modal = document.createElement('div');
+    modal.setAttribute('role', 'dialog');
+    modal.setAttribute('aria-modal', 'true');
+    document.body.appendChild(modal);
+    try {
+      render(<Inspector {...baseProps({ open: true, onClose })} />);
+      fireEvent.keyDown(window, { key: 'Escape' });
+      expect(onClose).not.toHaveBeenCalled();
+    } finally {
+      modal.remove();
+    }
+  });
+
+  it('does not close the drawer while the TopBar more-menu owns Escape', () => {
+    const onClose = vi.fn();
+    Object.defineProperty(window, 'matchMedia', {
+      configurable: true,
+      value: () => ({ matches: true })
+    });
+    const menu = document.createElement('div');
+    menu.setAttribute('data-testid', 'more-menu');
+    document.body.appendChild(menu);
+    try {
+      render(<Inspector {...baseProps({ open: true, onClose })} />);
+      fireEvent.keyDown(window, { key: 'Escape' });
+      expect(onClose).not.toHaveBeenCalled();
+    } finally {
+      menu.remove();
+    }
+  });
 });
 
 describe('证据面：截断文本仍可读全文（round 2）', () => {

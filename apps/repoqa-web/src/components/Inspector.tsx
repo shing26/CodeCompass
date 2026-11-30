@@ -258,7 +258,7 @@ export function Inspector({
 
   // 证据面（ADR-0021 修订）— 窄屏抽屉的键盘出口：Esc 与「关闭按钮 / 遮罩」
   // 走同一动作。仅在 Inspector 以离屏抽屉形态呈现（<768px）时生效：桌面常驻
-  // 面板不因误触 Esc 而整块消失。已被更上层对话框消费的 Esc 不重复处理。
+  // 面板不因误触 Esc 而整块消失；更高层浮层开着时 Esc 归它，抽屉不重复关闭。
   useEffect(() => {
     if (!open) return;
     const onKeyDown = (event: KeyboardEvent) => {
@@ -268,6 +268,14 @@ export function Inspector({
           ? window.matchMedia('(max-width: 767px)').matches
           : typeof window.innerWidth === 'number' && window.innerWidth < 768;
       if (!drawer) return;
+      // 证据面（round 2 返工）— 更高层浮层开着时，Esc 归它：一次 Esc 只关最上面那层。
+      // 这些浮层（ConfirmDialog / ImportRepoModal / PrivacyConsentModal 是 aria-modal，
+      // TopBar 更多菜单、命令面板是 z-50 浮层）的 Esc handler 都不 preventDefault，
+      // 单靠 defaultPrevented 拦不住，必须显式判它们是否在 DOM 里。
+      const overlayOpen = document.querySelector(
+        '[role="dialog"][aria-modal="true"], [data-testid="more-menu"], [data-testid="command-palette"]'
+      );
+      if (overlayOpen) return;
       event.preventDefault();
       onClose();
     };
