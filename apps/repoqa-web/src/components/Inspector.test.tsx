@@ -760,6 +760,48 @@ describe('证据面：窄屏抽屉键盘出口（round 2）', () => {
       menu.remove();
     }
   });
+
+  it('does not close the drawer while the model dropdown owns Escape', () => {
+    const onClose = vi.fn();
+    Object.defineProperty(window, 'matchMedia', {
+      configurable: true,
+      value: () => ({ matches: true })
+    });
+    const menu = document.createElement('div');
+    menu.setAttribute('data-testid', 'topbar-model-menu');
+    document.body.appendChild(menu);
+    try {
+      render(<Inspector {...baseProps({ open: true, onClose })} />);
+      fireEvent.keyDown(window, { key: 'Escape' });
+      expect(onClose).not.toHaveBeenCalled();
+    } finally {
+      menu.remove();
+    }
+  });
+
+  // 真实浏览器里 TopBar 的 Esc handler 也在 window 冒泡阶段：它关菜单后 React
+  // 在本轮派发的微任务里就把菜单摘出 DOM，冒泡阶段再查已经查不到。抽屉必须
+  // 在捕获阶段就判完浮层，这个用例把「同一次 keydown 里菜单被摘掉」复现出来。
+  it('still sees the overlay when a bubble listener removes it during the same keydown', () => {
+    const onClose = vi.fn();
+    Object.defineProperty(window, 'matchMedia', {
+      configurable: true,
+      value: () => ({ matches: true })
+    });
+    const menu = document.createElement('div');
+    menu.setAttribute('data-testid', 'topbar-model-menu');
+    document.body.appendChild(menu);
+    const closeMenuFirst = () => menu.remove();
+    window.addEventListener('keydown', closeMenuFirst);
+    try {
+      render(<Inspector {...baseProps({ open: true, onClose })} />);
+      fireEvent.keyDown(document.body, { key: 'Escape' });
+      expect(onClose).not.toHaveBeenCalled();
+    } finally {
+      window.removeEventListener('keydown', closeMenuFirst);
+      menu.remove();
+    }
+  });
 });
 
 describe('证据面：截断文本仍可读全文（round 2）', () => {

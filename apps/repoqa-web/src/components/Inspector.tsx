@@ -270,17 +270,21 @@ export function Inspector({
       if (!drawer) return;
       // 证据面（round 2 返工）— 更高层浮层开着时，Esc 归它：一次 Esc 只关最上面那层。
       // 这些浮层（ConfirmDialog / ImportRepoModal / PrivacyConsentModal 是 aria-modal，
-      // TopBar 更多菜单、命令面板是 z-50 浮层）的 Esc handler 都不 preventDefault，
-      // 单靠 defaultPrevented 拦不住，必须显式判它们是否在 DOM 里。
+      // TopBar 更多菜单 / 模型下拉菜单、命令面板是 z-50 浮层）的 Esc handler 都不
+      // preventDefault，单靠 defaultPrevented 拦不住，必须显式判它们是否在 DOM 里。
+      // 捕获阶段监听：TopBar 的浮层 Esc handler 也是 window 监听，它们把浮层
+      // 关掉后 React 会在本次派发的微任务里把浮层从 DOM 摘掉；冒泡阶段再查就
+      // 已经查不到了。窗口捕获阶段先于所有冒泡监听执行，才看得到「Esc 之前」
+      // 的 DOM 真相。
       const overlayOpen = document.querySelector(
-        '[role="dialog"][aria-modal="true"], [data-testid="more-menu"], [data-testid="command-palette"]'
+        '[role="dialog"][aria-modal="true"], [data-testid="more-menu"], [data-testid="topbar-model-menu"], [data-testid="command-palette"]'
       );
       if (overlayOpen) return;
       event.preventDefault();
       onClose();
     };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
   }, [open, onClose]);
 
   return (
