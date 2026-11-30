@@ -94,6 +94,32 @@ export function RepoOverview({
             ? '正在索引这个仓库，完成后这里会显示技术栈、结构规模、枢纽符号与入口清单。进度见顶部「文件监视」。'
             : `索引没有完成（状态：${repo.status}）。结构概览需要完整索引才能给出可靠数字——先在右上「⋯ 更多操作 → 重新索引」重试。`}
         </p>
+        {/* 证据面：pending 态显示真实字段，不再是一个没有数据的空壳。 */}
+        {repo.localPath && (
+          <p
+            data-testid="repo-overview-local-path"
+            className="mt-1 truncate font-mono text-micro text-muted"
+            title={repo.localPath}
+          >
+            路径：{repo.localPath}
+          </p>
+        )}
+        {indexing &&
+          typeof repo.indexParsed === 'number' &&
+          typeof repo.indexTotal === 'number' &&
+          repo.indexTotal > 0 && (
+            <p data-testid="repo-overview-progress" className="mt-1 text-micro text-muted">
+              索引进度：{repo.indexParsed}/{repo.indexTotal} 个文件
+            </p>
+          )}
+        {(repo.fileCount > 0 || repo.symbolCount > 0) && (
+          <p data-testid="repo-overview-counts" className="mt-1 text-micro text-muted">
+            当前计数：
+            {repo.fileCount > 0 ? `${repo.fileCount} 个文件` : ''}
+            {repo.fileCount > 0 && repo.symbolCount > 0 ? ' · ' : ''}
+            {repo.symbolCount > 0 ? `${repo.symbolCount} 个符号` : ''}
+          </p>
+        )}
         {repo.error && <p className="mt-1 text-xs text-danger">{repo.error}</p>}
       </section>
     );
@@ -121,7 +147,7 @@ export function RepoOverview({
             type="button"
             data-testid="overview-retry"
             onClick={onRetryDashboard}
-            className="rounded border border-line px-2 py-0.5 text-xs text-muted hover:border-accent/40 hover:text-accent"
+            className="inline-flex min-h-[44px] items-center rounded border border-line px-2 text-xs text-muted hover:border-accent/40 hover:text-accent"
           >
             重试
           </button>
@@ -161,7 +187,7 @@ export function RepoOverview({
               type="button"
               data-testid="overview-hub-retry"
               onClick={() => setAttempt((n) => n + 1)}
-              className="rounded border border-line px-2 py-0.5 text-xs text-muted hover:border-accent/40 hover:text-accent"
+              className="inline-flex min-h-[44px] items-center rounded border border-line px-2 text-xs text-muted hover:border-accent/40 hover:text-accent"
             >
               重试
             </button>
@@ -180,7 +206,7 @@ export function RepoOverview({
                     data-testid="hub-entry"
                     onClick={() => onTraceSymbol(hub.symbol)}
                     title={`PageRank ${hub.pagerank.toFixed(4)}`}
-                    className="flex w-full items-center gap-2 rounded-md border border-line px-2 py-1.5 text-left hover:border-accent/40 hover:bg-accent-soft/20"
+                    className="flex min-h-[44px] w-full items-center gap-2 rounded-md border border-line px-2 py-1.5 text-left hover:border-accent/40 hover:bg-accent-soft/20"
                   >
                     <span className="truncate font-mono text-xs font-medium text-ink">{hub.symbol}</span>
                     <Badge>{statusLabel(hub.role)}</Badge>

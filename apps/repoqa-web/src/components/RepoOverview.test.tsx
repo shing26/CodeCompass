@@ -175,3 +175,50 @@ describe('v1.2 票 08（R4-7）拓扑概览层', () => {
     expect(card).toHaveTextContent('上次索引没有跑完');
   });
 });
+
+/* 证据面（codecompass-surface-20261201）— pending 态补真实字段，不给空壳。 */
+describe('证据面：索引真实态（codecompass-surface-20261201）', () => {
+  it('shows the real localPath and parse progress while indexing', () => {
+    renderOverview({
+      repo: {
+        ...readyRepo,
+        status: 'indexing',
+        localPath: 'C:/projects/petclinic-live',
+        indexParsed: 12,
+        indexTotal: 40
+      }
+    });
+    const card = screen.getByTestId('repo-overview-pending');
+    expect(screen.getByTestId('repo-overview-local-path')).toHaveTextContent(
+      'C:/projects/petclinic-live'
+    );
+    expect(screen.getByTestId('repo-overview-progress')).toHaveTextContent('12/40');
+    expect(card).toHaveTextContent('正在索引');
+  });
+
+  it('shows real counts for a non-ready repo when they are non-zero', () => {
+    renderOverview({
+      repo: { ...readyRepo, status: 'indexing', fileCount: 40, symbolCount: 2109 }
+    });
+    const counts = screen.getByTestId('repo-overview-counts');
+    expect(counts).toHaveTextContent('40 个文件');
+    expect(counts).toHaveTextContent('2109 个符号');
+  });
+
+  it('never renders misleading zero counts for a non-ready repo', () => {
+    renderOverview({
+      repo: { ...readyRepo, status: 'indexing', fileCount: 0, symbolCount: 0 }
+    });
+    expect(screen.queryByTestId('repo-overview-counts')).not.toBeInTheDocument();
+    const card = screen.getByTestId('repo-overview-pending');
+    expect(card).not.toHaveTextContent('0 个文件');
+    expect(card).not.toHaveTextContent('0 个符号');
+  });
+
+  it('keeps the original error text in the failed state', () => {
+    renderOverview({
+      repo: { ...readyRepo, status: 'error', error: '索引进程被中断：EACCES' }
+    });
+    expect(screen.getByTestId('repo-overview-pending')).toHaveTextContent('索引进程被中断：EACCES');
+  });
+});

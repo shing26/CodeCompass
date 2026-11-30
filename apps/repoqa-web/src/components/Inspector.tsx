@@ -11,7 +11,49 @@ import { SubgraphPanel } from './SubgraphPanel';
 import { useTheme } from '../hooks/useTheme';
 import { Badge } from './ui/Badge';
 import { CountPill } from './ui/CountPill';
-import type { Anchor, TokenUsage } from '../types';
+import type { Anchor, Repo, TokenUsage } from '../types';
+
+/**
+ * 证据面（ADR-0021 修订）：仓库真实 MCP 工具名。
+ * 冻结契约把工具名简写为 `codecompass_trace`，但仓库里不存在该工具；
+ * 等价物是 `codecompass_trace_call_chain`（17 个 codecompass_* 之一，签名冻结）。
+ * 展示层只呈现真实名字，不编造一个不存在的工具。
+ */
+const MCP_TRACE_TOOL = 'codecompass_trace_call_chain';
+
+/** `codecompass trace <symbol> <localPath> --json`——只生成文本，绝不执行。 */
+export function traceCommand(symbol: string, localPath: string): string {
+  return `codecompass trace ${symbol} ${localPath} --json`;
+}
+
+/**
+ * Issue 23 / Ticket 24.5 — commit 三态如实呈现：
+ * 40 位 hash → 前 7 位；`hash+dirty` → 前 7 位 +「有未提交改动」；
+ * `unversioned` → 「未纳入版本控制」；字段缺失 → 「未记录」。
+ */
+export function formatCommitAnchor(commit?: string | null): string {
+  if (!commit) return '未记录';
+  if (commit === 'unversioned') return '未纳入版本控制';
+  const match = /^([0-9a-f]{7,40})(\+dirty)?$/i.exec(commit);
+  if (!match) return commit;
+  const short = match[1].slice(0, 7);
+  return match[2] ? `${short} 有未提交改动` : short;
+}
+
+async function copyText(text: string): Promise<void> {
+  if (navigator.clipboard?.writeText) {
+    await navigator.clipboard.writeText(text);
+    return;
+  }
+  const textarea = document.createElement('textarea');
+  textarea.value = text;
+  textarea.style.position = 'fixed';
+  textarea.style.opacity = '0';
+  document.body.appendChild(textarea);
+  textarea.select();
+  document.execCommand('copy');
+  textarea.remove();
+}
 
 export interface InspectorProps extends Omit<InspectorState, 'symbolName'> {
   symbolName?: string | null;
@@ -44,6 +86,9 @@ export interface InspectorProps extends Omit<InspectorState, 'symbolName'> {
   onOpenFile?: (file: string, line: number, lineEnd?: number, symbolName?: string) => void;
   /** v0.11 (Stage 4) — repo-name breadcrumb click jumps back to the dashboard. */
   onBackToDashboard?: () => void;
+  /** 证据面 — read-only repo facts (commit anchor / localPath for the
+   *  equivalent MCP·CLI call). Missing fields render as「未记录」. */
+  repo?: Repo | null;
 }
 
 const TOKEN_BUDGET = 6000;
@@ -106,7 +151,8 @@ export function Inspector({
   subgraphDepths,
   onSubgraphDepthsChange,
   onOpenFile,
-  onBackToDashboard
+  onBackToDashboard,
+  repo = null
 }: InspectorProps) {
   const language = useMemo(() => (file ? languageFor(file) : 'plaintext'), [file]);
   const { theme } = useTheme();
@@ -225,7 +271,7 @@ export function Inspector({
               data-testid="inspector-back"
               onClick={onBack}
               disabled={!canGoBack}
-              className="rounded px-1.5 py-0.5 text-sm text-muted hover:bg-subtle disabled:opacity-30"
+              className="inline-flex min-h-[44px] items-center rounded px-1.5 text-sm text-muted hover:bg-subtle disabled:opacity-30"
               aria-label="后退"
             >
               ←
@@ -235,7 +281,7 @@ export function Inspector({
               data-testid="inspector-forward"
               onClick={onForward}
               disabled={!canGoForward}
-              className="rounded px-1.5 py-0.5 text-sm text-muted hover:bg-subtle disabled:opacity-30"
+              className="inline-flex min-h-[44px] items-center rounded px-1.5 text-sm text-muted hover:bg-subtle disabled:opacity-30"
               aria-label="前进"
             >
               →
@@ -254,7 +300,7 @@ export function Inspector({
               data-testid="copy-agent-context"
               onClick={handleCopyAgentContext}
               disabled={copying}
-              className="whitespace-nowrap rounded-md border border-line bg-surface px-2 py-0.5 text-xs text-muted hover:border-accent/40 hover:text-accent disabled:opacity-60"
+              className="inline-flex min-h-[44px] items-center whitespace-nowrap rounded-md border border-line bg-surface px-2 text-xs text-muted hover:border-accent/40 hover:text-accent disabled:opacity-60"
             >
               {copying ? '复制中…' : '复制 Agent 上下文'}
             </button>
@@ -265,7 +311,7 @@ export function Inspector({
               type="button"
               data-testid="export-html-report"
               onClick={() => void onExportHtml()}
-              className="whitespace-nowrap rounded-md border border-line bg-surface px-2 py-0.5 text-xs text-muted hover:border-accent/40 hover:text-accent"
+              className="inline-flex min-h-[44px] items-center whitespace-nowrap rounded-md border border-line bg-surface px-2 text-xs text-muted hover:border-accent/40 hover:text-accent"
             >
               导出 HTML 报告
             </button>
@@ -275,7 +321,7 @@ export function Inspector({
             data-testid="inspector-close"
             onClick={onClose}
             aria-label="收起检视器"
-            className="rounded px-1.5 py-0.5 text-sm text-muted hover:bg-subtle md:hidden"
+            className="inline-flex min-h-[44px] items-center rounded px-1.5 text-sm text-muted hover:bg-subtle md:hidden"
           >
             ✕
           </button>
@@ -291,7 +337,7 @@ export function Inspector({
                   type="button"
                   data-testid="breadcrumb-repo"
                   onClick={onBackToDashboard}
-                  className="shrink-0 truncate text-accent hover:underline"
+                  className="inline-flex min-h-[44px] shrink-0 items-center truncate text-accent hover:underline"
                   title={repoName}
                 >
                   {repoName}
@@ -305,7 +351,7 @@ export function Inspector({
               type="button"
               data-testid="breadcrumb-file"
               onClick={() => onOpenFile?.(file, 1)}
-              className="min-w-0 truncate hover:underline"
+              className="inline-flex min-h-[44px] min-w-0 items-center truncate hover:underline"
               title={file}
             >
               {file}
@@ -321,7 +367,7 @@ export function Inspector({
                   onClick={() =>
                     onOpenFile?.(file, glow?.line ?? 1, glow?.lineEnd, symbolName)
                   }
-                  className="shrink-0 truncate font-mono text-ink hover:underline"
+                  className="inline-flex min-h-[44px] shrink-0 items-center truncate font-mono text-ink hover:underline"
                 >
                   {symbolName}
                 </button>
@@ -366,6 +412,8 @@ export function Inspector({
           </div>
         )}
       </div>
+
+      {repo && <EvidencePanel repo={repo} symbolName={symbolName ?? null} />}
 
       <div className="min-h-0 flex-1">
         {loading && (
@@ -469,6 +517,78 @@ export function Inspector({
 }
 
 /**
+ * 证据面（ADR-0021 修订）— commit 指纹 + 等价 MCP/CLI 调用。
+ *
+ * 三条边界：不新增业务语义；不产生新的对外承诺；所有展示数据可回溯到既有
+ * 接口字段（`Repo.commit` / `Repo.localPath` / 当前符号名），缺失一律「未记录」。
+ * 「复制等价调用」只生成文本写剪贴板，绝不执行。
+ */
+export function EvidencePanel({
+  repo,
+  symbolName
+}: {
+  repo: Repo;
+  symbolName: string | null;
+}) {
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    if (!copied) return;
+    const timer = window.setTimeout(() => setCopied(false), 1500);
+    return () => window.clearTimeout(timer);
+  }, [copied]);
+
+  const command =
+    symbolName && repo.localPath ? traceCommand(symbolName, repo.localPath) : null;
+  const clipboardPayload = command ? `${command}\nMCP: ${MCP_TRACE_TOOL}` : '';
+
+  const handleCopy = async () => {
+    if (!clipboardPayload) return;
+    await copyText(clipboardPayload);
+    setCopied(true);
+  };
+
+  return (
+    <div data-testid="evidence-panel" className="border-t border-line bg-surface px-3 py-2">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-micro font-semibold uppercase tracking-wide text-muted">证据</span>
+        <span className="shrink-0 text-micro text-muted">只呈现事实，不执行调用</span>
+      </div>
+      <div className="mt-1 flex items-center gap-2 text-xs">
+        <span className="shrink-0 text-micro uppercase tracking-wide text-muted">Commit</span>
+        <span
+          data-testid="evidence-commit"
+          className="min-w-0 truncate font-mono text-micro text-ink"
+          title={repo.commit ?? '未记录'}
+        >
+          {formatCommitAnchor(repo.commit)}
+        </span>
+      </div>
+      {command ? (
+        <button
+          type="button"
+          data-testid="evidence-mcp-command"
+          onClick={() => void handleCopy()}
+          title="复制等价调用（只生成文本，不执行）"
+          className="mt-1 flex min-h-[44px] w-full flex-col items-start justify-center gap-0.5 rounded border border-line bg-subtle px-2 py-1 text-left hover:border-accent/50"
+        >
+          <span className="w-full truncate font-mono text-micro text-accent">{command}</span>
+          <span className="text-micro text-muted">MCP · {MCP_TRACE_TOOL}（点击复制）</span>
+        </button>
+      ) : (
+        <p data-testid="evidence-mcp-command" className="mt-1 text-micro text-muted">
+          等价调用：未记录
+        </p>
+      )}
+      {copied && (
+        <p data-testid="evidence-copied" className="mt-1 text-micro text-success">
+          已复制到剪贴板（未执行）
+        </p>
+      )}
+    </div>
+  );
+}
+
+/**
  * v0.6 closeout: static "who calls this symbol" panel backed by
  * /api/repos/:id/reverse-deps. Caller chips hop the navigation stack to the
  * call site, so the panel doubles as a caller-walk.
@@ -521,19 +641,36 @@ export function ReverseDepsPanel({
           ) : (
             <div className="mt-1.5 flex max-h-28 flex-wrap gap-1.5 overflow-y-auto">
               {state.result.callers.map((caller, idx) => (
-                <button
+                <div
                   key={`${caller.file}-${caller.line}-${caller.callLine ?? 'x'}-${idx}`}
-                  type="button"
-                  data-testid="reverse-deps-caller"
-                  onClick={() =>
-                    onOpenCaller?.(caller.file, caller.callLine ?? caller.line, undefined, caller.method)
-                  }
-                  title={`${caller.method} · ${caller.file}:${caller.callLine ?? caller.line}`}
-                  className="rounded border border-line bg-surface px-1.5 py-0.5 font-mono text-micro text-accent hover:border-accent/50"
+                  className="flex min-w-0 items-stretch gap-1"
                 >
-                  {caller.method} · {caller.file.split(/[\\/]/).pop()} L
-                  {caller.callLine ?? caller.line}
-                </button>
+                  <button
+                    type="button"
+                    data-testid="reverse-deps-caller"
+                    onClick={() =>
+                      onOpenCaller?.(caller.file, caller.callLine ?? caller.line, undefined, caller.method)
+                    }
+                    title={`${caller.method} · ${caller.file}:${caller.callLine ?? caller.line}`}
+                    className="inline-flex min-h-[44px] items-center rounded border border-line bg-surface px-1.5 font-mono text-micro text-accent hover:border-accent/50"
+                  >
+                    {caller.method} · {caller.file.split(/[\\/]/).pop()} L
+                    {caller.callLine ?? caller.line}
+                  </button>
+                  {/* 证据面：`file:line` 可点击锚点（ReverseCaller.file + line），
+                      与调用点行（callLine）区分——后者是跳转位置，前者是声明证据。 */}
+                  <button
+                    type="button"
+                    data-testid="reverse-deps-caller-anchor"
+                    onClick={() =>
+                      onOpenCaller?.(caller.file, caller.line, undefined, caller.method)
+                    }
+                    title={`${caller.file}:${caller.line}`}
+                    className="inline-flex min-h-[44px] min-w-0 items-center rounded border border-line bg-surface px-1.5 font-mono text-micro text-accent hover:border-accent/50"
+                  >
+                    {caller.file}:{caller.line}
+                  </button>
+                </div>
               ))}
             </div>
           )}

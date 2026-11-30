@@ -1,10 +1,34 @@
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import type { Anchor, Repo, RepoDashboard, TopApiEntry, TraceStep } from '../types';
 import type { RepoQAClient } from '../client/RepoQAClient';
-import { Badge } from './ui/Badge';
+import { Badge, type BadgeTone } from './ui/Badge';
 import { CountPill } from './ui/CountPill';
 import { statusLabel } from '../client/statusLabel';
 import { RepoOverview } from './RepoOverview';
+
+/**
+ * 证据面（ADR-0021 修订）：每类断点状态都要有一行可读解释，避免用户把
+ * 「分析边界」「名字不唯一」「解析失败」混为一谈。文案只陈述确定性事实。
+ */
+const TRACE_STATUS_NOTE: Record<TraceStep['status'], string> = {
+  VERIFIED: '静态可判定：已定位到源码位置。',
+  EXTERNAL: '分析边界，不是缺陷：调用止于仓库外（父类方法 / 运行时 / 框架入口）。',
+  SUSPECT: '名字不唯一，import 钉不住：目标可能存在于多个仓内同名声明。',
+  BROKEN: '解析失败：静态分析未能定位到目标。'
+};
+
+const TRACE_STATUS_TONE: Record<TraceStep['status'], BadgeTone> = {
+  VERIFIED: 'success',
+  EXTERNAL: 'subtle',
+  SUSPECT: 'warning',
+  BROKEN: 'danger'
+};
+
+/** `src/a/B.java:120-138`（单行时只显示一个行号）。 */
+function traceLocation(file: string, line: number, lineEnd?: number): string {
+  const range = lineEnd !== undefined && lineEnd > line ? `${line}-${lineEnd}` : `${line}`;
+  return `${file}:${range}`;
+}
 
 /**
  * v1.2 票 08（R4-7）— 链路来源标注。文案是本轮唯一新增的用户可见判断句：
@@ -295,13 +319,17 @@ export function Canvas({
               data-testid="trace-strip"
               className="border-t border-line bg-surface/95 px-3 py-1.5 backdrop-blur"
             >
-              <div className="flex items-center gap-2 text-xs">
+              <div
+                data-testid="trace-step-bar"
+                aria-live="polite"
+                className="flex items-center gap-2 text-xs"
+              >
                 <button
                   type="button"
                   data-testid="trace-step-prev"
                   onClick={stepPrev}
                   disabled={traceStepIdx === 0}
-                  className="rounded border border-line bg-subtle px-2 py-0.5 text-muted hover:border-accent/40 disabled:opacity-30"
+                  className="inline-flex min-h-[44px] items-center rounded border border-line bg-subtle px-2 text-muted hover:border-accent/40 disabled:opacity-30"
                 >
                   ← 上一跳
                 </button>
@@ -313,11 +341,14 @@ export function Canvas({
                   {visibleTraceStep && (
                     <span className="ml-2 text-muted">
                       {visibleTraceStep.symbol}
+                      {/* v1.2.x（Round5）— 止于仓库外用中性色，不用危险色：它是
+                          分析边界而非缺陷，红字会让正常代码看起来像坏了。 */}
+                      {visibleTraceStep.status === 'VERIFIED' && (
+                        <span className="ml-1.5 text-success">{statusLabel('VERIFIED')}</span>
+                      )}
                       {visibleTraceStep.status === 'BROKEN' && (
                         <span className="ml-1.5 text-danger">{statusLabel('BROKEN')}</span>
                       )}
-                      {/* v1.2.x（Round5）— 止于仓库外用中性色，不用危险色：它是
-                          分析边界而非缺陷，红字会让正常代码看起来像坏了。 */}
                       {visibleTraceStep.status === 'EXTERNAL' && (
                         <span className="ml-1.5 text-muted" title="链路止于仓库外的调用（父类方法 / 运行时 / 框架入口）——分析边界，不是缺陷">
                           {statusLabel('EXTERNAL')}
@@ -347,16 +378,64 @@ export function Canvas({
                     </span>
                   )}
                 </span>
+                {/* 切换跳数时由读屏播报：「第 N/M 跳：<symbol> <状态>」。 */}
+                <span className="sr-only" data-testid="trace-step-announce">
+                  {visibleTraceStep
+                    ? `第 ${traceStepIdx + 1}/${traceSteps.length} 跳：${visibleTraceStep.symbol} ${statusLabel(visibleTraceStep.status)}`
+                    : `第 ${traceStepIdx + 1}/${traceSteps.length} 跳`}
+                </span>
                 <button
                   type="button"
                   data-testid="trace-step-next"
                   onClick={stepNext}
                   disabled={traceStepIdx >= traceSteps.length - 1}
-                  className="rounded border border-line bg-subtle px-2 py-0.5 text-muted hover:border-accent/40 disabled:opacity-30"
+                  className="inline-flex min-h-[44px] items-center rounded border border-line bg-subtle px-2 text-muted hover:border-accent/40 disabled:opacity-30"
                 >
                   下一跳 →
                 </button>
               </div>
+              {visibleTraceStep && (
+                <button
+                  type="button"
+                  data-testid="trace-step-evidence"
+                  onClick={() =>
+                    onNavigate?.(
+                      visibleTraceStep.file,
+                      visibleTraceStep.line,
+                      visibleTraceStep.lineEnd,
+                      visibleTraceStep.symbol
+                    )
+                  }
+                  title={`${traceLocation(visibleTraceStep.file, visibleTraceStep.line, visibleTraceStep.lineEnd)} · ${visibleTraceStep.symbol}`}
+                  className="mt-1 flex min-h-[44px] w-full items-center gap-2 rounded border border-line bg-subtle px-2 text-left hover:border-accent/50"
+                >
+                  <span className="shrink-0 font-mono text-xs font-medium text-ink">
+                    {visibleTraceStep.symbol}
+                  </span>
+                  <span className="min-w-0 flex-1 truncate font-mono text-micro text-accent">
+                    {traceLocation(
+                      visibleTraceStep.file,
+                      visibleTraceStep.line,
+                      visibleTraceStep.lineEnd
+                    )}
+                  </span>
+                  <Badge
+                    mono
+                    outline
+                    tone={TRACE_STATUS_TONE[visibleTraceStep.status] ?? 'subtle'}
+                  >
+                    {statusLabel(visibleTraceStep.status)}
+                  </Badge>
+                </button>
+              )}
+              {visibleTraceStep && (
+                <p
+                  data-testid="trace-step-status-note"
+                  className="mt-1 text-micro text-muted"
+                >
+                  {TRACE_STATUS_NOTE[visibleTraceStep.status]}
+                </p>
+              )}
             </div>
           )}
         </>

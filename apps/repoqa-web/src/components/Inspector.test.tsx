@@ -2,6 +2,7 @@ import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Inspector, type InspectorProps } from './Inspector';
+import type { Repo } from '../types';
 
 // Fake Monaco editor surface, shared between the mocked Editor component and
 // the tests so we can assert reveal/decorations calls. The model's uri.path
@@ -543,6 +544,152 @@ describe('Inspector reverse-deps panel (v0.6 closeout)', () => {
     expect(onOpenFile).toHaveBeenCalledWith(
       'src/main/java/OwnerUi.java',
       44,
+      undefined,
+      'openAddForm'
+    );
+  });
+});
+
+/* 证据面（codecompass-surface-20261201）— commit 指纹、等价调用、file:line 锚点。 */
+const evidenceRepo: Repo = {
+  id: 'repo-1',
+  name: 'petclinic',
+  localPath: 'C:/projects/spring-petclinic',
+  branch: 'main',
+  status: 'ready',
+  fileCount: 40,
+  symbolCount: 2109,
+  createdAt: '2026-10-01T00:00:00.000Z',
+  updatedAt: '2026-10-01T00:00:00.000Z'
+};
+const FULL_HASH = '0123456789abcdef0123456789abcdef01234567';
+
+describe('证据面：Inspector commit 事实（codecompass-surface-20261201）', () => {
+  const renderWithCommit = (commit: string | undefined) =>
+    render(
+      <Inspector
+        {...baseProps({
+          repo: { ...evidenceRepo, ...(commit === undefined ? {} : { commit }) },
+          file: 'src/main/java/OwnerController.java',
+          text: 'content'
+        })}
+      />
+    );
+
+  it('shows the first seven characters of a 40-character hash', () => {
+    renderWithCommit(FULL_HASH);
+    expect(screen.getByTestId('evidence-commit')).toHaveTextContent('0123456');
+    expect(screen.getByTestId('evidence-commit')).not.toHaveTextContent(FULL_HASH);
+  });
+
+  it('marks a dirty tree next to the short hash', () => {
+    renderWithCommit(`${FULL_HASH}+dirty`);
+    expect(screen.getByTestId('evidence-commit')).toHaveTextContent('0123456');
+    expect(screen.getByTestId('evidence-commit')).toHaveTextContent('有未提交改动');
+  });
+
+  it('shows 未纳入版本控制 for an unversioned tree', () => {
+    renderWithCommit('unversioned');
+    expect(screen.getByTestId('evidence-commit')).toHaveTextContent('未纳入版本控制');
+  });
+
+  it('shows 未记录 when the repo carries no commit field', () => {
+    renderWithCommit(undefined);
+    expect(screen.getByTestId('evidence-commit')).toHaveTextContent('未记录');
+  });
+});
+
+describe('证据面：Inspector 等价调用（codecompass-surface-20261201）', () => {
+  it('renders the CLI command and the matching MCP tool, copying text on click', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(window.navigator, 'clipboard', {
+      value: { writeText },
+      configurable: true
+    });
+    render(
+      <Inspector
+        {...baseProps({
+          repo: evidenceRepo,
+          file: 'src/main/java/OwnerController.java',
+          text: 'content',
+          symbolName: 'listOrders'
+        })}
+      />
+    );
+    const command = screen.getByTestId('evidence-mcp-command');
+    expect(command).toHaveTextContent(
+      'codecompass trace listOrders C:/projects/spring-petclinic --json'
+    );
+    expect(command).toHaveTextContent('codecompass_trace_call_chain');
+
+    await act(async () => {
+      fireEvent.click(command);
+    });
+    expect(writeText).toHaveBeenCalledTimes(1);
+    expect(writeText.mock.calls[0][0]).toContain(
+      'codecompass trace listOrders C:/projects/spring-petclinic --json'
+    );
+    delete (window.navigator as { clipboard?: unknown }).clipboard;
+  });
+
+  it('shows 未记录 instead of inventing a call when no symbol is focused', () => {
+    render(
+      <Inspector
+        {...baseProps({
+          repo: evidenceRepo,
+          file: 'src/main/java/OwnerController.java',
+          text: 'content'
+        })}
+      />
+    );
+    expect(screen.getByTestId('evidence-mcp-command')).toHaveTextContent('未记录');
+  });
+});
+
+describe('证据面：反向依赖 file:line 锚点（codecompass-surface-20261201）', () => {
+  const callerResult = {
+    repoId: 'r1',
+    target: { name: 'addOwner', file: 'src/OwnerController.java', line: 30 },
+    callers: [
+      { file: 'src/main/java/OwnerUi.java', method: 'openAddForm', line: 12, callLine: 44 }
+    ],
+    count: 1,
+    fallback: false
+  };
+
+  it('renders the caller file and its declaration line', () => {
+    render(
+      <Inspector
+        {...baseProps({
+          file: 'src/main/java/OwnerController.java',
+          text: 'content',
+          symbolName: 'addOwner',
+          reverseDeps: { result: callerResult, loading: false, error: null }
+        })}
+      />
+    );
+    expect(screen.getByTestId('reverse-deps-caller-anchor')).toHaveTextContent(
+      'src/main/java/OwnerUi.java:12'
+    );
+  });
+
+  it('opens ReverseCaller.file at ReverseCaller.line with the caller method', () => {
+    const onOpenFile = vi.fn();
+    render(
+      <Inspector
+        {...baseProps({
+          file: 'src/main/java/OwnerController.java',
+          text: 'content',
+          symbolName: 'addOwner',
+          reverseDeps: { result: callerResult, loading: false, error: null },
+          onOpenFile
+        })}
+      />
+    );
+    fireEvent.click(screen.getByTestId('reverse-deps-caller-anchor'));
+    expect(onOpenFile).toHaveBeenCalledWith(
+      'src/main/java/OwnerUi.java',
+      12,
       undefined,
       'openAddForm'
     );

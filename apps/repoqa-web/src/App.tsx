@@ -429,6 +429,7 @@ function WorkbenchShell() {
         </div>
         <Inspector
           repoName={currentRepo?.name ?? null}
+          repo={currentRepo}
           file={inspector.file}
           text={inspector.text}
           loading={inspector.loading}
