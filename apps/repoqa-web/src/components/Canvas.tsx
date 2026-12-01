@@ -361,62 +361,94 @@ export function Canvas({
           )}
         </>
       ) : (
-        <div data-testid="empty-state" className="flex flex-1 items-center justify-center p-8">
-          <div className="max-w-lg text-center">
-            <h2 className="text-lg font-semibold text-ink">先用 30 秒看看它能干什么</h2>
-            {/* v1.4 票 01 — 零门槛入口：不填路径、不准备仓库，服务端把内置
-                示例小仓落到数据目录后走正常导入流程。 */}
-            {onLoadSample && (
-              <div className="mt-4">
-                <button
-                  type="button"
-                  data-testid="empty-load-sample"
-                  onClick={() => void onLoadSample()}
-                  className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-canvas hover:opacity-90"
-                >
-                  载入示例项目（一键）
-                </button>
-                <p className="mt-2 text-xs text-muted">
-                  内置一个小型任务看板 API 源码，索引完自动弹出首条调用链，不用准备本机路径。
-                </p>
-              </div>
-            )}
-            {onTrySnippet && (
-              <div className="mt-3">
-                <button
-                  type="button"
-                  data-testid="empty-try-snippet"
-                  onClick={onTrySnippet}
-                  className="rounded-md border border-line px-4 py-2 text-sm font-medium text-ink hover:border-accent"
-                >
-                  粘贴一段代码看看
-                </button>
-                <p className="mt-2 text-xs text-muted">
-                  手边只有一段代码？直接粘贴，立刻看到它内部的调用关系，连仓库都不用导入。
-                </p>
-              </div>
-            )}
-            <h3 className="mt-6 text-sm font-semibold text-ink">或者，导入你自己的仓库</h3>
-            <div className="mt-3 space-y-3 text-left text-sm text-muted">
-              <p>
-                <strong className="text-ink">① 导入仓库</strong> —
-                顶部「导入仓库」按钮，填本机仓库的完整路径
-                （如 C:\projects\petclinic），支持 Java / TS / Python / Go，索引完成后自动就绪。
-              </p>
-              <p>
-                <strong className="text-ink">② 选一个视图</strong> —
-                <strong className="text-ink">要方案 →</strong>「规范演进」给改动意图，产出落地建议与风险清单（引擎只读）；
-                <strong className="text-ink">问现状 →</strong>「架构问答」自然语言提问，结论可逐条查证（推荐新手从这里开始）。
-                其余：「代码拓扑」先看结构规模与枢纽符号、再点进去看调用链、「变更审计」对接 CI 门禁、「Diff 影响面」看架构差异；全仓配置拓扑在右上「⋯ 更多操作 → 架构仪表盘」（v1.2.x R4-13：入口已移出一级导航）。
-              </p>
-              <p>
-                <strong className="text-ink">③ 提问或探索</strong> — 在「架构问答」输入如
-                <em>「这个仓库哪里最值得改？」</em>，回答附带证据角标，点角标可跳到拓扑定位。
-              </p>
-            </div>
-            <p className="mt-4 text-xs text-muted">
-              已导入过？直接在顶部下拉选择仓库即可。
+        <div
+          data-testid="empty-state"
+          className="intro-scroll custom-scroll flex flex-1 justify-center overflow-y-auto p-4 sm:p-8"
+        >
+          <div className="intro-shell w-full max-w-2xl">
+            <p className="intro-kicker">CodeCompass · 本地优先的源码事实层</p>
+            <h2 className="mt-1 text-xl font-semibold text-ink sm:text-2xl">
+              先用 30 秒看看它能干什么
+            </h2>
+            <p className="mt-2 text-sm leading-relaxed text-muted">
+              给 coding agent 读大仓时，先核实三件事：谁调用了这个符号、改这里会影响哪些接口、
+              结论对应的 file:line 在哪一行。引擎只回答这些确定性问题，架构判断仍由你来做。
             </p>
+
+            <section aria-label="从这里开始" className="intro-actions mt-5">
+              {onLoadSample && (
+                <div className="intro-primary rounded-lg border border-line bg-surface p-4">
+                  <h3 className="text-sm font-semibold text-ink">先看一条可核实的调用链（示例仓库）</h3>
+                  <button
+                    type="button"
+                    data-testid="empty-load-sample"
+                    onClick={() => void onLoadSample()}
+                    className="mt-3 rounded-md bg-accent px-4 py-2.5 text-sm font-medium text-canvas hover:opacity-90"
+                  >
+                    载入示例项目（一键）
+                  </button>
+                  <p className="mt-2 text-xs leading-relaxed text-muted">
+                    示例数据：仓库内置的「任务看板 API」小型 TS 仓（11 个文件）。索引完成后自动给出首条调用链；
+                    这里的读数只代表该示例，导入自己的仓库后看到的才是你本机索引的结果。
+                  </p>
+                </div>
+              )}
+              <div className="intro-secondary rounded-lg border border-line bg-subtle p-4">
+                <h3 className="text-sm font-semibold text-ink">再看自己的仓库</h3>
+                <p className="mt-1.5 text-xs leading-relaxed text-muted">
+                  点顶部「导入仓库」，填本机仓库的完整路径（如 C:\projects\petclinic），支持 Java / TS / Python / Go。
+                  已导入过就在顶部下拉直接选；源码始终保持只读。
+                </p>
+              </div>
+            </section>
+
+            <section aria-label="上手路径" className="intro-steps mt-4 rounded-lg border border-line bg-surface p-4">
+              <h3 className="text-sm font-semibold text-ink">拿到链路之后，按这三步走查</h3>
+              <div className="mt-2 space-y-2 text-sm leading-relaxed text-muted">
+                <p>
+                  <strong className="text-ink">① 导入仓库</strong> —
+                  顶部「导入仓库」按钮，填本机仓库的完整路径，索引完成后自动就绪。
+                </p>
+                <p>
+                  <strong className="text-ink">要方案 → 规范演进</strong> —
+                  给改动意图，产出落地建议与风险清单（引擎只读，改动由你执行）；
+                  <strong className="text-ink">问现状 → 架构问答</strong> —
+                  自然语言提问，结论可逐条按证据查证。其余：「代码拓扑」先看结构规模与枢纽符号，
+                  「架构仪表盘」看全仓配置证据，「变更审计」对接 CI 门禁，「Diff 影响面」看架构差异。
+                </p>
+                <p>
+                  <strong className="text-ink">③ 提问或探索</strong> — 在「架构问答」输入如
+                  <em>「这个仓库哪里最值得改？」</em>，回答附带证据角标，点角标可跳到拓扑定位。
+                </p>
+              </div>
+            </section>
+
+            <details className="maintainer-disclosure mt-4 rounded-lg border border-line bg-subtle">
+              <summary className="cursor-pointer px-4 py-3 text-sm font-medium text-ink">
+                维护者工具与演示入口（默认收起）
+              </summary>
+              <div className="border-t border-line px-4 py-3 text-xs leading-relaxed text-muted">
+                {onTrySnippet && (
+                  <div className="mb-3">
+                    <button
+                      type="button"
+                      data-testid="empty-try-snippet"
+                      onClick={onTrySnippet}
+                      className="rounded-md border border-line bg-surface px-4 py-2.5 text-sm font-medium text-ink hover:border-accent"
+                    >
+                      粘贴一段代码看看
+                    </button>
+                    <p className="mt-1.5">
+                      演示用：粘贴代码只在内存解析，不落盘、不入库；输出不代表整个仓库的事实。
+                    </p>
+                  </div>
+                )}
+                <p>
+                  以下入口是维护者驾驶舱，不属于对外产品面：体检（扫描候选与精度态势）、Agent 活动（MCP 调用审计）、
+                  规范演进与模型 / 脱敏设置。仍可用深链 ?mode=scan / ?mode=audit / ?mode=metrics 直达。
+                </p>
+              </div>
+            </details>
           </div>
         </div>
       )}
