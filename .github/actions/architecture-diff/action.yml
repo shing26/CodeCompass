@@ -86,5 +86,7 @@ runs:
         report="$(node "${cli}" pr-summary "${args[@]}" "${{ inputs.base }}" "${{ inputs.head }}" "${{ inputs.repo-path }}")"
         delimiter="$(openssl rand -hex 16)"
         echo "markdown<<${delimiter}" >> "${GITHUB_OUTPUT}"
-        printf '%s' "${report}" >> "${GITHUB_OUTPUT}"
+        # Report may lack a trailing newline; the closing delimiter must sit on
+        # its own line or the runner rejects the whole output block.
+        printf '%s\n' "${report}" >> "${GITHUB_OUTPUT}"
         echo "${delimiter}" >> "${GITHUB_OUTPUT}"
