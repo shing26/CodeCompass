@@ -74,7 +74,8 @@ npm run build
 
 1. 真实启动（control-plane + web dev），导入示例仓库（`POST /api/repos/sample`）或本机真实仓库。
 2. 截图（存 `plans/screenshots/`）：`1280-trace-strip.png`、`390-trace-strip.png`、`1280-evidence-panel.png`、`390-evidence-panel.png`、`overview-before-1280.png`。
-3. 1280 与 390 宽下：无横向溢出（`documentElement.scrollWidth - clientWidth === 0`）、所有可点元素高度 ≥44px、console 0 error。
+3. 1280 与 390 宽下：无横向溢出（`documentElement.scrollWidth - clientWidth === 0`）、console 0 error；**§2 Allowed paths 内**本次涉及的可点元素高度 ≥44px。
+   - 口径修订（2026-12-01，owner 裁定）：本条原文为「所有可点元素高度 ≥44px」，与 §2「只允许改 `Canvas.tsx` / `Inspector.tsx` / `RepoOverview.tsx` 等三个组件」自相矛盾——全站 <44px 元素大量位于 TopBar / Sidebar / `components/overview/*` / SubgraphPanel / MermaidDiagram / AskDock，这些路径 §2 明确不允许改。裁定为**收窄到 §2 范围**：本次涉及的可点元素必须达标；§2 之外既有的 <44px 元素**只记录、不计入**，另立独立票处理。
 4. 截图为真实运行界面，**不得用 mock 或设计稿**。
 
 ## 6. Forbidden（任一发生即验收失败）
