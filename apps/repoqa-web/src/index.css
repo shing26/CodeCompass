@@ -278,3 +278,65 @@ body {
   flex-shrink: 0;
   border-radius: 3px;
 }
+
+/* 展示面首屏：把用户任务放在前面。仅样式层，不增删任何入口或能力。 */
+.intro-scroll {
+  align-items: flex-start;
+}
+
+.intro-shell {
+  margin-block: auto;
+}
+
+.intro-kicker {
+  color: rgb(var(--color-accent));
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+}
+
+.intro-actions {
+  display: grid;
+  gap: 12px;
+}
+
+@media (min-width: 640px) {
+  .intro-actions {
+    grid-template-columns: 1.4fr 1fr;
+  }
+}
+
+/* 触屏目标不小于 44px；折叠区的标题本身也是可键盘操作的按钮。 */
+.intro-actions button,
+.maintainer-disclosure button {
+  min-height: 44px;
+}
+
+.maintainer-disclosure summary {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+}
+
+.maintainer-disclosure summary:focus-visible,
+.intro-actions button:focus-visible,
+.intro-steps button:focus-visible {
+  outline: 2px solid rgb(var(--color-accent));
+  outline-offset: 2px;
+}
+
+@media (max-width: 480px) {
+  .intro-primary,
+  .intro-secondary,
+  .intro-steps,
+  .maintainer-disclosure > div {
+    padding: 14px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .intro-actions button,
+  .maintainer-disclosure button {
+    transition: none;
+  }
+}

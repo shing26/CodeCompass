@@ -137,13 +137,23 @@ function MessageBody(props: {
         </Fragment>
       ))}
       {active && (
-        <div className="chat-cite-detail mt-2 rounded-md border border-line bg-subtle px-2 py-1.5 font-mono text-xs text-muted" data-testid="chat-cite-detail">
-          [{active.n}] <code>{active.tool}</code>({JSON.stringify(active.args).slice(0, 140)}) — {active.ms}ms
-          {symbolOf(active) && (
-            <button className="chat-cite-jump ml-2 text-accent hover:underline" onClick={() => onNavigate(symbolOf(active))}>
-              在拓扑中查看 →
-            </button>
-          )}
+        <div className="chat-cite-detail mt-2 rounded-md border border-line bg-subtle px-2 py-1.5 text-xs text-muted" data-testid="chat-cite-detail">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <span className="font-mono">
+              [{active.n}] <code>{active.tool}</code> — {active.ms}ms
+            </span>
+            <details className="min-w-0">
+              <summary className="cursor-pointer text-accent hover:underline">查看处理参数</summary>
+              <pre className="mt-1 max-w-full overflow-x-auto whitespace-pre-wrap break-all rounded border border-line bg-surface p-2 font-mono text-micro">
+                {JSON.stringify(active.args, null, 2).slice(0, 140)}
+              </pre>
+            </details>
+            {symbolOf(active) && (
+              <button className="chat-cite-jump text-accent hover:underline" onClick={() => onNavigate(symbolOf(active))}>
+                在拓扑中查看 →
+              </button>
+            )}
+          </div>
         </div>
       )}
     </div>

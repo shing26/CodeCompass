@@ -291,6 +291,9 @@ export function TopBar({
                   data-testid="more-menu"
                   className="absolute right-0 top-full z-50 mt-1 w-48 rounded-md border border-line bg-surface py-1 shadow-neon"
                 >
+                  <p className="px-3 py-1 text-micro font-medium uppercase tracking-wide text-muted">
+                    维护者工具（次级入口）
+                  </p>
                   {/* v1.2 票 01 — metrics 并入 topo 的「一跳可达」落点：不在一级导航
                       拥挤，深链 ?mode=metrics 契约不变，菜单即入口。 */}
                   <button
@@ -386,6 +389,8 @@ export function TopBar({
         {/* v1.2.x（R4-18）— 脱敏胶囊可点：说明「盖什么」，此前点击无任何反应
             （胶囊是 span），用户对脱敏范围无据可查。规则族摘要，取自
             engine/repoqa-masking.ts 的 13 条 pattern 归纳。 */}
+        {/* 未选库时收起维护者配置：模型切换、脱敏规则摘要、上下文复制只在有库时可用。 */}
+        {currentRepo && (
         <div className="relative hidden shrink-0 xl:inline-flex">
           <span
             data-testid="masked-badge"
@@ -421,8 +426,10 @@ export function TopBar({
             </div>
           )}
         </div>
+        )}
         {/* v1.2.x — 全局模型热切换：胶囊显示当前 profile + 配置状态点，下拉即切
             （chat/evolve 的 LLM 调用即时生效）。 */}
+        {currentRepo && (
         <div className="relative shrink-0">
           <button
             type="button"
@@ -479,6 +486,7 @@ export function TopBar({
             </>
           )}
         </div>
+        )}
         <PrivacyPill mode={llmMode} host={llmHost} />
         <button
           type="button"
@@ -493,6 +501,7 @@ export function TopBar({
           </span>
           <span className="hidden sm:inline">{theme === 'cyber' ? '清爽' : '赛博'}</span>
         </button>
+        {currentRepo && (
         <button
           type="button"
           data-testid="topbar-copy-context"
@@ -512,6 +521,7 @@ export function TopBar({
             </>
           )}
         </button>
+        )}
       </div>
 
       {/* Round 3 Bug-03 — the tab strip wraps to its own header row on

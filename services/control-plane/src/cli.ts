@@ -109,8 +109,26 @@ export type ParseResult =
   | { ok: true; args: CliArgs }
   | { ok: false; error: string };
 
-export const USAGE = `codecompass v${VERSION} — one-process full-stack CodeCompass workbench
+export const USAGE = `codecompass v${VERSION} — CodeCompass：本地优先的源码事实层
 
+先解决这三个问题（常用命令）:
+  trace <symbol|file> [repoPath]       谁调用它、它调用谁；每跳带 file:line，静态解析不到就标断点
+  diagnose <symbol|route> [repoPath]   前端 → 路由 → 服务 → 数据层的跨栈链路
+  diff <base> <head> [repoPath]        一次改动影响哪些接口（CI 用 pr-summary）
+  export <symbol|route> [repoPath]     生成可断网打开的单文件报告（--file report.html）
+
+30 秒试一次（内置示例见 README「快速上手」）:
+  node bin/codecompass.js trace <符号名> /path/to/repo
+
+接入 coding agent（对外产品面）:
+  mcp <path>       stdio MCP 服务，提供 17 个 codecompass_* 工具
+  install --ide <id>  把 MCP 入口写进宿主 IDE 配置
+  chat [path]      终端问答（需配置模型；引擎本身零 LLM）
+
+按需自检 / 扩展工具:
+  doctor / radar / evolve  环境自检、领域全景、模块演进规划
+
+完整命令与参数（含上面命令的原始说明）:
 Usage:
   codecompass [options] [path]
   codecompass mcp [options] <path>

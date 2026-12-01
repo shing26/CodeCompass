@@ -337,27 +337,32 @@ export function Inspector({
             >
               {lineLabel || '—'}
             </span>
-            <div
+            <details
               data-testid="inspector-token-budget"
-              className="flex min-w-0 flex-1 items-center gap-2"
+              className="min-w-0 flex-1 text-right"
             >
-              <div
-                role="progressbar"
-                aria-label="Token 预算"
-                aria-valuemin={0}
-                aria-valuemax={TOKEN_BUDGET}
-                aria-valuenow={usage.total}
-                className="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-subtle"
-              >
+              <summary className="cursor-pointer list-none font-mono text-micro text-muted hover:text-accent">
+                用量 {formatNumber(usage.total)} / {formatNumber(TOKEN_BUDGET)} Tokens
+              </summary>
+              <div className="mt-1.5 rounded-md border border-line bg-surface p-2 text-left">
                 <div
-                  className="h-full rounded-full bg-accent"
-                  style={{ width: `${usagePercent}%` }}
-                />
+                  role="progressbar"
+                  aria-label="Token 预算"
+                  aria-valuemin={0}
+                  aria-valuemax={TOKEN_BUDGET}
+                  aria-valuenow={usage.total}
+                  className="h-1.5 min-w-0 overflow-hidden rounded-full bg-subtle"
+                >
+                  <div
+                    className="h-full rounded-full bg-accent"
+                    style={{ width: `${usagePercent}%` }}
+                  />
+                </div>
+                <p className="mt-1 text-micro text-muted">
+                  输入 {formatNumber(usage.input)} · 输出 {formatNumber(usage.output)}；展开仅看用量，不影响源码只读视图
+                </p>
               </div>
-              <span className="shrink-0 font-mono text-micro text-muted">
-                {formatNumber(usage.total)} / {formatNumber(TOKEN_BUDGET)} Tokens
-              </span>
-            </div>
+            </details>
           </div>
         )}
       </div>
