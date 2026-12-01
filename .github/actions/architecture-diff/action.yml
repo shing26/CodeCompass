@@ -61,10 +61,10 @@ runs:
       working-directory: ${{ github.workspace }}
       run: |
         set -euo pipefail
-        # Call the CLI built from this checkout directly. `npx --yes codecompass`
-        # is not deterministic: the registry package `codecompass` is unrelated
-        # to this repo's `@codecompass/cli`, so a local resolution miss would
-        # silently run a foreign package.
+        # Call the CLI built from this checkout directly. A package-runner
+        # fallback is not deterministic: the registry package `codecompass` is
+        # unrelated to this repo's `@codecompass/cli`, so a local resolution
+        # miss would silently run a foreign package.
         cli="${GITHUB_WORKSPACE}/services/control-plane/dist/cli.js"
         if [[ ! -f "${cli}" ]]; then
           echo "::error::CodeCompass CLI was not built at ${cli}"
