@@ -37,11 +37,39 @@ outputs:
 runs:
   using: 'composite'
   steps:
+    # The CLI lives at services/control-plane/dist/cli.js, which is a gitignored
+    # build artifact. This action therefore owns its own prerequisites instead of
+    # assuming a previous job happened to build them.
+    - name: Set up Node.js
+      uses: actions/setup-node@v4
+      with:
+        node-version: '24'
+
+    - name: Install workspace dependencies
+      shell: bash
+      working-directory: ${{ github.workspace }}
+      run: npm run install:all
+
+    - name: Build workspace
+      shell: bash
+      working-directory: ${{ github.workspace }}
+      run: npm run build
+
     - name: Run CodeCompass PR summary
       id: summary
       shell: bash
+      working-directory: ${{ github.workspace }}
       run: |
         set -euo pipefail
+        # Call the CLI built from this checkout directly. `npx --yes codecompass`
+        # is not deterministic: the registry package `codecompass` is unrelated
+        # to this repo's `@codecompass/cli`, so a local resolution miss would
+        # silently run a foreign package.
+        cli="${GITHUB_WORKSPACE}/services/control-plane/dist/cli.js"
+        if [[ ! -f "${cli}" ]]; then
+          echo "::error::CodeCompass CLI was not built at ${cli}"
+          exit 1
+        fi
         args=()
         if [[ "${{ inputs.fail-on-impact }}" == "true" ]]; then
           args+=(--fail-on-impact)
@@ -55,7 +83,7 @@ runs:
         if [[ "${{ inputs.fail-on-auth-impact }}" == "true" ]]; then
           args+=(--fail-on-auth-impact)
         fi
-        report="$(npx --yes codecompass pr-summary "${args[@]}" "${{ inputs.base }}" "${{ inputs.head }}" "${{ inputs.repo-path }}")"
+        report="$(node "${cli}" pr-summary "${args[@]}" "${{ inputs.base }}" "${{ inputs.head }}" "${{ inputs.repo-path }}")"
         delimiter="$(openssl rand -hex 16)"
         echo "markdown<<${delimiter}" >> "${GITHUB_OUTPUT}"
         printf '%s' "${report}" >> "${GITHUB_OUTPUT}"
