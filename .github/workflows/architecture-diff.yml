@@ -43,15 +43,14 @@ jobs:
             // 1) GraphQL viewer.login：默认 GITHUB_TOKEN（installation token）实测可解析；
             // 2) 解析失败退回 REST GET /user（PAT / App user token 场景）；
             // 3) 两者都失败退化为 Bot + marker。
-            // 每条路径都要求正文含 marker，不允许只靠正文命中。
+            // 解析成功时任一层都只按 login 比对（GitHub login 大小写不敏感），
+            // 不再叠加 type 判断；只有解析全失败时才用 Bot + marker。
             let authorLogin = null;
-            let authorMustBeBot = false;
             try {
               const viewerQuery = await github.graphql('query { viewer { login } }');
               const viewerLogin = viewerQuery && viewerQuery.viewer && viewerQuery.viewer.login;
               if (typeof viewerLogin === 'string' && viewerLogin) {
                 authorLogin = viewerLogin;
-                authorMustBeBot = true;
                 core.info(`[architecture-diff] GraphQL viewer 身份：${authorLogin}`);
               }
             } catch (error) {
@@ -73,6 +72,9 @@ jobs:
                 );
               }
             }
+            const sameLogin = (a, b) =>
+              typeof a === 'string' && typeof b === 'string' &&
+              a.toLowerCase() === b.toLowerCase();
             const { data: comments } = await github.rest.issues.listComments({
               owner: context.repo.owner,
               repo: context.repo.repo,
@@ -87,10 +89,7 @@ jobs:
                 return false;
               }
               if (authorLogin) {
-                if (authorMustBeBot && comment.user.type !== 'Bot') {
-                  return false;
-                }
-                return comment.user.login === authorLogin;
+                return sameLogin(comment.user.login, authorLogin);
               }
               return comment.user.type === 'Bot';
             };
