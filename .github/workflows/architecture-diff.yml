@@ -32,13 +32,21 @@ jobs:
         with:
           script: |
             const marker = '<!-- codecompass-architecture-diff -->';
-            const body = [
-              '## CodeCompass 架构影响面',
-              '',
-              process.env.REPORT_MARKDOWN,
-              '',
-              marker
-            ].join('\n');
+            const heading = '## CodeCompass 架构影响面';
+            // 生成与识别共用 heading / marker：识别只看这个外壳，不看报告正文，
+            // 所以报告内容变化不会失配；人类把 marker 抄进自己的评论时不会命中。
+            // 若将来改动外壳（标题或 marker），旧评论会失配并新开一条——刻意取舍，
+            // 宁可多一条评论，也不覆盖人类评论。
+            const buildCommentBody = (report) =>
+              [heading, '', report, '', marker].join('\n');
+            const isWorkflowBody = (text) => {
+              if (typeof text !== 'string') {
+                return false;
+              }
+              const lines = text.split('\n');
+              return lines[0] === heading && lines[lines.length - 1] === marker;
+            };
+            const body = buildCommentBody(process.env.REPORT_MARKDOWN);
             // 身份判定分三层，顺序固定：
             // 1) GraphQL viewer.login：默认 GITHUB_TOKEN（installation token）实测可解析；
             // 2) 解析失败退回 REST GET /user（PAT / App user token 场景）；
@@ -81,11 +89,7 @@ jobs:
               issue_number: context.issue.number
             });
             const isOwnComment = (comment) => {
-              if (
-                !comment.user ||
-                typeof comment.body !== 'string' ||
-                !comment.body.includes(marker)
-              ) {
+              if (!comment.user || !isWorkflowBody(comment.body)) {
                 return false;
               }
               if (authorLogin) {
