@@ -39,29 +39,39 @@ jobs:
               '',
               marker
             ].join('\n');
-            // TEMP PROBE: measure whether GraphQL viewer.login works under the default GITHUB_TOKEN.
+            // 身份判定分三层，顺序固定：
+            // 1) GraphQL viewer.login：默认 GITHUB_TOKEN（installation token）实测可解析；
+            // 2) 解析失败退回 REST GET /user（PAT / App user token 场景）；
+            // 3) 两者都失败退化为 Bot + marker。
+            // 每条路径都要求正文含 marker，不允许只靠正文命中。
+            let authorLogin = null;
+            let authorMustBeBot = false;
             try {
               const viewerQuery = await github.graphql('query { viewer { login } }');
-              core.info(`[archdiff-probe] graphql viewer.login=${viewerQuery && viewerQuery.viewer && viewerQuery.viewer.login}`);
-            } catch (error) {
-              core.info(`[archdiff-probe] graphql viewer failed status=${error.status || 'n/a'} message=${error.message}`);
-            }
-            // 第一优先：运行时解析本次运行所用 token 的身份，按作者 login 比对。
-            // 默认 GITHUB_TOKEN 是 installation token，GET /user 不可用；此时
-            // 退化为「Bot + marker」。两条路径都要求正文含 marker，不只靠正文。
-            let tokenLogin = null;
-            try {
-              const { data: viewer } = await github.rest.users.getAuthenticated();
-              tokenLogin = viewer && typeof viewer.login === 'string' && viewer.login
-                ? viewer.login
-                : null;
-              if (tokenLogin) {
-                core.info(`[architecture-diff] 已解析 token 身份：${tokenLogin}`);
+              const viewerLogin = viewerQuery && viewerQuery.viewer && viewerQuery.viewer.login;
+              if (typeof viewerLogin === 'string' && viewerLogin) {
+                authorLogin = viewerLogin;
+                authorMustBeBot = true;
+                core.info(`[architecture-diff] GraphQL viewer 身份：${authorLogin}`);
               }
             } catch (error) {
               core.info(
-                `[architecture-diff] token 身份解析不可用（HTTP ${error.status || 'n/a'}），退回 Bot + marker：${error.message}`
+                `[architecture-diff] GraphQL viewer 解析失败（HTTP ${error.status || 'n/a'}）：${error.message}`
               );
+            }
+            if (!authorLogin) {
+              try {
+                const { data: viewer } = await github.rest.users.getAuthenticated();
+                const viewerLogin = viewer && typeof viewer.login === 'string' && viewer.login;
+                if (viewerLogin) {
+                  authorLogin = viewerLogin;
+                  core.info(`[architecture-diff] REST /user 身份：${authorLogin}`);
+                }
+              } catch (error) {
+                core.info(
+                  `[architecture-diff] REST /user 解析失败（HTTP ${error.status || 'n/a'}），退回 Bot + marker：${error.message}`
+                );
+              }
             }
             const { data: comments } = await github.rest.issues.listComments({
               owner: context.repo.owner,
@@ -76,8 +86,11 @@ jobs:
               ) {
                 return false;
               }
-              if (tokenLogin) {
-                return comment.user.login === tokenLogin;
+              if (authorLogin) {
+                if (authorMustBeBot && comment.user.type !== 'Bot') {
+                  return false;
+                }
+                return comment.user.login === authorLogin;
               }
               return comment.user.type === 'Bot';
             };
