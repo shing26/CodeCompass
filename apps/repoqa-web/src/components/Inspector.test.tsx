@@ -2,6 +2,7 @@ import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Inspector, type InspectorProps } from './Inspector';
+import type { Repo } from '../types';
 
 // Fake Monaco editor surface, shared between the mocked Editor component and
 // the tests so we can assert reveal/decorations calls. The model's uri.path
@@ -546,5 +547,318 @@ describe('Inspector reverse-deps panel (v0.6 closeout)', () => {
       undefined,
       'openAddForm'
     );
+  });
+});
+
+/* 证据面（codecompass-surface-20261201）— commit 指纹、等价调用、file:line 锚点。 */
+const evidenceRepo: Repo = {
+  id: 'repo-1',
+  name: 'petclinic',
+  localPath: 'C:/projects/spring-petclinic',
+  branch: 'main',
+  status: 'ready',
+  fileCount: 40,
+  symbolCount: 2109,
+  createdAt: '2026-10-01T00:00:00.000Z',
+  updatedAt: '2026-10-01T00:00:00.000Z'
+};
+const FULL_HASH = '0123456789abcdef0123456789abcdef01234567';
+
+describe('证据面：Inspector commit 事实（codecompass-surface-20261201）', () => {
+  const renderWithCommit = (commit: string | undefined) =>
+    render(
+      <Inspector
+        {...baseProps({
+          repo: { ...evidenceRepo, ...(commit === undefined ? {} : { commit }) },
+          file: 'src/main/java/OwnerController.java',
+          text: 'content'
+        })}
+      />
+    );
+
+  it('shows the first seven characters of a 40-character hash', () => {
+    renderWithCommit(FULL_HASH);
+    expect(screen.getByTestId('evidence-commit')).toHaveTextContent('0123456');
+    expect(screen.getByTestId('evidence-commit')).not.toHaveTextContent(FULL_HASH);
+  });
+
+  it('marks a dirty tree next to the short hash', () => {
+    renderWithCommit(`${FULL_HASH}+dirty`);
+    expect(screen.getByTestId('evidence-commit')).toHaveTextContent('0123456');
+    expect(screen.getByTestId('evidence-commit')).toHaveTextContent('有未提交改动');
+  });
+
+  it('shows 未纳入版本控制 for an unversioned tree', () => {
+    renderWithCommit('unversioned');
+    expect(screen.getByTestId('evidence-commit')).toHaveTextContent('未纳入版本控制');
+  });
+
+  it('shows 未记录 when the repo carries no commit field', () => {
+    renderWithCommit(undefined);
+    expect(screen.getByTestId('evidence-commit')).toHaveTextContent('未记录');
+  });
+});
+
+describe('证据面：Inspector 等价调用（codecompass-surface-20261201）', () => {
+  it('renders the CLI command and the matching MCP tool, copying text on click', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(window.navigator, 'clipboard', {
+      value: { writeText },
+      configurable: true
+    });
+    render(
+      <Inspector
+        {...baseProps({
+          repo: evidenceRepo,
+          file: 'src/main/java/OwnerController.java',
+          text: 'content',
+          symbolName: 'listOrders'
+        })}
+      />
+    );
+    const command = screen.getByTestId('evidence-mcp-command');
+    expect(command).toHaveTextContent(
+      'codecompass trace listOrders C:/projects/spring-petclinic --json'
+    );
+    expect(command).toHaveTextContent('codecompass_trace_call_chain');
+
+    await act(async () => {
+      fireEvent.click(command);
+    });
+    expect(writeText).toHaveBeenCalledTimes(1);
+    expect(writeText.mock.calls[0][0]).toContain(
+      'codecompass trace listOrders C:/projects/spring-petclinic --json'
+    );
+    delete (window.navigator as { clipboard?: unknown }).clipboard;
+  });
+
+  it('shows 未记录 instead of inventing a call when no symbol is focused', () => {
+    render(
+      <Inspector
+        {...baseProps({
+          repo: evidenceRepo,
+          file: 'src/main/java/OwnerController.java',
+          text: 'content'
+        })}
+      />
+    );
+    expect(screen.getByTestId('evidence-mcp-command')).toHaveTextContent('未记录');
+  });
+});
+
+describe('证据面：反向依赖 file:line 锚点（codecompass-surface-20261201）', () => {
+  const callerResult = {
+    repoId: 'r1',
+    target: { name: 'addOwner', file: 'src/OwnerController.java', line: 30 },
+    callers: [
+      { file: 'src/main/java/OwnerUi.java', method: 'openAddForm', line: 12, callLine: 44 }
+    ],
+    count: 1,
+    fallback: false
+  };
+
+  it('renders the caller file and its declaration line', () => {
+    render(
+      <Inspector
+        {...baseProps({
+          file: 'src/main/java/OwnerController.java',
+          text: 'content',
+          symbolName: 'addOwner',
+          reverseDeps: { result: callerResult, loading: false, error: null }
+        })}
+      />
+    );
+    expect(screen.getByTestId('reverse-deps-caller-anchor')).toHaveTextContent(
+      'src/main/java/OwnerUi.java:12'
+    );
+  });
+
+  it('opens ReverseCaller.file at ReverseCaller.line with the caller method', () => {
+    const onOpenFile = vi.fn();
+    render(
+      <Inspector
+        {...baseProps({
+          file: 'src/main/java/OwnerController.java',
+          text: 'content',
+          symbolName: 'addOwner',
+          reverseDeps: { result: callerResult, loading: false, error: null },
+          onOpenFile
+        })}
+      />
+    );
+    fireEvent.click(screen.getByTestId('reverse-deps-caller-anchor'));
+    expect(onOpenFile).toHaveBeenCalledWith(
+      'src/main/java/OwnerUi.java',
+      12,
+      undefined,
+      'openAddForm'
+    );
+  });
+});
+
+/* 证据面回归（round 2）— 窄屏抽屉 Esc、截断命令的全文 tooltip、长路径锚点。 */
+describe('证据面：窄屏抽屉键盘出口（round 2）', () => {
+  afterEach(() => {
+    delete (window as { matchMedia?: unknown }).matchMedia;
+  });
+
+  it('closes the off-canvas drawer on Escape', () => {
+    const onClose = vi.fn();
+    Object.defineProperty(window, 'matchMedia', {
+      configurable: true,
+      value: () => ({ matches: true })
+    });
+    render(<Inspector {...baseProps({ open: true, onClose })} />);
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('ignores Escape when the inspector renders as the docked desktop panel', () => {
+    const onClose = vi.fn();
+    Object.defineProperty(window, 'matchMedia', {
+      configurable: true,
+      value: () => ({ matches: false })
+    });
+    render(<Inspector {...baseProps({ open: true, onClose })} />);
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('does not close the drawer while an aria-modal dialog owns Escape', () => {
+    const onClose = vi.fn();
+    Object.defineProperty(window, 'matchMedia', {
+      configurable: true,
+      value: () => ({ matches: true })
+    });
+    const modal = document.createElement('div');
+    modal.setAttribute('role', 'dialog');
+    modal.setAttribute('aria-modal', 'true');
+    document.body.appendChild(modal);
+    try {
+      render(<Inspector {...baseProps({ open: true, onClose })} />);
+      fireEvent.keyDown(window, { key: 'Escape' });
+      expect(onClose).not.toHaveBeenCalled();
+    } finally {
+      modal.remove();
+    }
+  });
+
+  it('does not close the drawer while the TopBar more-menu owns Escape', () => {
+    const onClose = vi.fn();
+    Object.defineProperty(window, 'matchMedia', {
+      configurable: true,
+      value: () => ({ matches: true })
+    });
+    const menu = document.createElement('div');
+    menu.setAttribute('data-testid', 'more-menu');
+    document.body.appendChild(menu);
+    try {
+      render(<Inspector {...baseProps({ open: true, onClose })} />);
+      fireEvent.keyDown(window, { key: 'Escape' });
+      expect(onClose).not.toHaveBeenCalled();
+    } finally {
+      menu.remove();
+    }
+  });
+
+  it('does not close the drawer while the model dropdown owns Escape', () => {
+    const onClose = vi.fn();
+    Object.defineProperty(window, 'matchMedia', {
+      configurable: true,
+      value: () => ({ matches: true })
+    });
+    const menu = document.createElement('div');
+    menu.setAttribute('data-testid', 'topbar-model-menu');
+    document.body.appendChild(menu);
+    try {
+      render(<Inspector {...baseProps({ open: true, onClose })} />);
+      fireEvent.keyDown(window, { key: 'Escape' });
+      expect(onClose).not.toHaveBeenCalled();
+    } finally {
+      menu.remove();
+    }
+  });
+
+  // 真实浏览器里 TopBar 的 Esc handler 也在 window 冒泡阶段：它关菜单后 React
+  // 在本轮派发的微任务里就把菜单摘出 DOM，冒泡阶段再查已经查不到。抽屉必须
+  // 在捕获阶段就判完浮层，这个用例把「同一次 keydown 里菜单被摘掉」复现出来。
+  it('still sees the overlay when a bubble listener removes it during the same keydown', () => {
+    const onClose = vi.fn();
+    Object.defineProperty(window, 'matchMedia', {
+      configurable: true,
+      value: () => ({ matches: true })
+    });
+    const menu = document.createElement('div');
+    menu.setAttribute('data-testid', 'topbar-model-menu');
+    document.body.appendChild(menu);
+    const closeMenuFirst = () => menu.remove();
+    window.addEventListener('keydown', closeMenuFirst);
+    try {
+      render(<Inspector {...baseProps({ open: true, onClose })} />);
+      fireEvent.keyDown(document.body, { key: 'Escape' });
+      expect(onClose).not.toHaveBeenCalled();
+    } finally {
+      window.removeEventListener('keydown', closeMenuFirst);
+      menu.remove();
+    }
+  });
+});
+
+describe('证据面：截断文本仍可读全文（round 2）', () => {
+  it('exposes the exact copy payload as the command tooltip', () => {
+    render(
+      <Inspector
+        {...baseProps({
+          repo: evidenceRepo,
+          file: 'src/main/java/OwnerController.java',
+          text: 'content',
+          symbolName: 'listOrders'
+        })}
+      />
+    );
+    const command = screen.getByTestId('evidence-mcp-command');
+    expect(command).toHaveAttribute(
+      'title',
+      'codecompass trace listOrders C:/projects/spring-petclinic --json\nMCP: codecompass_trace_call_chain'
+    );
+    expect(command).toHaveTextContent('MCP: codecompass_trace_call_chain');
+  });
+
+  it('keeps the full file:line in the caller anchor title for long paths', () => {
+    const longCaller = {
+      file: 'apps/repoqa-web/src/components/ArchitectureDeltaView.tsx',
+      method: 'renderDelta',
+      line: 41,
+      callLine: 349
+    };
+    render(
+      <Inspector
+        {...baseProps({
+          file: 'apps/repoqa-web/src/client/statusLabel.ts',
+          text: 'content',
+          symbolName: 'statusLabel',
+          reverseDeps: {
+            result: {
+              repoId: 'r1',
+              target: { name: 'statusLabel', file: 'x', line: 1 },
+              callers: [longCaller],
+              count: 1,
+              fallback: false
+            },
+            loading: false,
+            error: null
+          }
+        })}
+      />
+    );
+    const anchor = screen.getByTestId('reverse-deps-caller-anchor');
+    expect(anchor).toHaveTextContent(
+      'apps/repoqa-web/src/components/ArchitectureDeltaView.tsx:41'
+    );
+    expect(anchor).toHaveAttribute(
+      'title',
+      'apps/repoqa-web/src/components/ArchitectureDeltaView.tsx:41'
+    );
+    expect(anchor.querySelector('.truncate')).not.toBeNull();
   });
 });

@@ -290,3 +290,162 @@ describe('v1.2.x（Round5）止于外部调用不标断链', () => {
     expect(label).not.toHaveTextContent('止于外部调用');
   });
 });
+
+/* 证据面（codecompass-surface-20261201）— 链路证据条：
+ * 当前跳必须同时给出符号名、相对路径、起止行号，且可直接跳到源码。 */
+describe('证据面：链路证据条（codecompass-surface-20261201）', () => {
+  const anchors = [{ file: 'A.java', line: 1, symbol: 'a' }];
+  const secondStep = {
+    file: 'src/main/java/Mapper.java',
+    line: 30,
+    symbol: 'findAll',
+    status: 'BROKEN' as const
+  };
+
+  it('renders symbol, relative path and the start-end line range', () => {
+    renderCanvas({
+      anchors,
+      traceSteps: [
+        {
+          file: 'src/main/java/OrderService.java',
+          line: 120,
+          lineEnd: 138,
+          symbol: 'findOrders',
+          status: 'VERIFIED'
+        },
+        secondStep
+      ]
+    });
+    const evidence = screen.getByTestId('trace-step-evidence');
+    expect(evidence).toBeInTheDocument();
+    expect(evidence).toHaveTextContent('findOrders');
+    expect(evidence).toHaveTextContent('src/main/java/OrderService.java:120-138');
+  });
+
+  it('renders a single line number when the hop has no lineEnd', () => {
+    renderCanvas({
+      anchors,
+      traceSteps: [
+        { file: 'src/main/java/Mapper.java', line: 30, symbol: 'findAll', status: 'BROKEN' },
+        secondStep
+      ]
+    });
+    expect(screen.getByTestId('trace-step-evidence')).toHaveTextContent(
+      'src/main/java/Mapper.java:30'
+    );
+  });
+
+  it('navigates through the existing Inspector channel with file, line, lineEnd and symbol', async () => {
+    const user = userEvent.setup();
+    const onNavigate = vi.fn();
+    renderCanvas({
+      anchors,
+      traceSteps: [
+        {
+          file: 'src/main/java/OrderService.java',
+          line: 120,
+          lineEnd: 138,
+          symbol: 'findOrders',
+          status: 'VERIFIED'
+        },
+        secondStep
+      ],
+      onNavigate
+    });
+    await user.click(screen.getByTestId('trace-step-evidence'));
+    expect(onNavigate).toHaveBeenCalledWith(
+      'src/main/java/OrderService.java',
+      120,
+      138,
+      'findOrders'
+    );
+  });
+
+  it('explains VERIFIED as a static, source-located result', () => {
+    renderCanvas({
+      anchors,
+      traceSteps: [
+        { file: 'src/A.java', line: 1, symbol: 'a', status: 'VERIFIED' },
+        secondStep
+      ]
+    });
+    expect(screen.getByTestId('trace-step-label')).toHaveTextContent('已验证');
+    expect(screen.getByTestId('trace-step-status-note')).toHaveTextContent('静态可判定');
+  });
+
+  it('explains EXTERNAL as an analysis boundary, not a defect', () => {
+    renderCanvas({
+      anchors,
+      traceSteps: [
+        { file: 'src/A.java', line: 1, symbol: 'a', status: 'EXTERNAL' },
+        secondStep
+      ]
+    });
+    expect(screen.getByTestId('trace-step-label')).toHaveTextContent('止于外部调用');
+    const note = screen.getByTestId('trace-step-status-note');
+    expect(note).toHaveTextContent('分析边界');
+    expect(note).toHaveTextContent('不是缺陷');
+  });
+
+  it('explains SUSPECT as a non-unique name without a pinning import', () => {
+    renderCanvas({
+      anchors,
+      traceSteps: [
+        { file: 'src/A.java', line: 1, symbol: 'a', status: 'SUSPECT' },
+        secondStep
+      ]
+    });
+    expect(screen.getByTestId('trace-step-label')).toHaveTextContent('存疑');
+    const note = screen.getByTestId('trace-step-status-note');
+    expect(note).toHaveTextContent('名字不唯一');
+    expect(note).toHaveTextContent('import');
+  });
+
+  it('explains BROKEN as a parse failure', () => {
+    renderCanvas({
+      anchors,
+      traceSteps: [
+        { file: 'src/A.java', line: 1, symbol: 'a', status: 'BROKEN' },
+        secondStep
+      ]
+    });
+    expect(screen.getByTestId('trace-step-label')).toHaveTextContent('断链');
+    expect(screen.getByTestId('trace-step-status-note')).toHaveTextContent('解析失败');
+  });
+
+  it('marks the step bar as a polite live region and announces the hop', () => {
+    renderCanvas({
+      anchors,
+      traceSteps: [
+        { file: 'src/A.java', line: 1, symbol: 'findOrders', status: 'VERIFIED' },
+        secondStep
+      ]
+    });
+    expect(screen.getByTestId('trace-step-bar')).toHaveAttribute('aria-live', 'polite');
+    expect(screen.getByTestId('trace-step-announce')).toHaveTextContent(
+      '第 1/2 跳：findOrders 已验证'
+    );
+  });
+});
+
+/* 证据面回归（round 2）— 单跳链路也必须给出 file:line 与状态解释：
+ * 无静态出边的符号（纯函数）此前因 `length > 1` 判据整条证据条消失。 */
+describe('证据面：单跳链路证据条（round 2）', () => {
+  it('renders the evidence strip and explains the hop for a single-step trace', () => {
+    renderCanvas({
+      anchors: [{ file: 'src/solo.ts', line: 2, symbol: 'pureFn' }],
+      traceSteps: [
+        { file: 'src/solo.ts', line: 10, lineEnd: 12, symbol: 'pureFn', status: 'VERIFIED' }
+      ]
+    });
+    const strip = screen.getByTestId('trace-strip');
+    expect(strip).toBeInTheDocument();
+    expect(screen.getByTestId('trace-step-label')).toHaveTextContent('步骤 1/1');
+    expect(screen.getByTestId('trace-step-evidence')).toHaveTextContent('src/solo.ts:10-12');
+    expect(screen.getByTestId('trace-step-status-note')).toHaveTextContent('静态可判定');
+    expect(screen.getByTestId('trace-step-announce')).toHaveTextContent('第 1/1 跳：pureFn 已验证');
+    // 首/末跳同时成立：两个导航按钮都禁用。
+    expect(screen.getByTestId('trace-step-prev')).toBeDisabled();
+    expect(screen.getByTestId('trace-step-next')).toBeDisabled();
+  });
+});
