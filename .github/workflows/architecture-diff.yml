@@ -32,8 +32,6 @@ jobs:
         with:
           script: |
             const marker = '<!-- codecompass-architecture-diff -->';
-            // GITHUB_TOKEN 在本仓库 Actions 中的身份；只复用本 workflow 自己发的评论。
-            const commentAuthorLogin = 'github-actions[bot]';
             const body = [
               '## CodeCompass 架构影响面',
               '',
@@ -41,22 +39,44 @@ jobs:
               '',
               marker
             ].join('\n');
+            // 第一优先：运行时解析本次运行所用 token 的身份，按作者 login 比对。
+            // 默认 GITHUB_TOKEN 是 installation token，GET /user 不可用；此时
+            // 退化为「Bot + marker」。两条路径都要求正文含 marker，不只靠正文。
+            let tokenLogin = null;
+            try {
+              const { data: viewer } = await github.rest.users.getAuthenticated();
+              tokenLogin = viewer && typeof viewer.login === 'string' && viewer.login
+                ? viewer.login
+                : null;
+              if (tokenLogin) {
+                core.info(`[architecture-diff] 已解析 token 身份：${tokenLogin}`);
+              }
+            } catch (error) {
+              core.info(
+                `[architecture-diff] token 身份解析不可用（HTTP ${error.status || 'n/a'}），退回 Bot + marker：${error.message}`
+              );
+            }
             const { data: comments } = await github.rest.issues.listComments({
               owner: context.repo.owner,
               repo: context.repo.repo,
               issue_number: context.issue.number
             });
+            const isOwnComment = (comment) => {
+              if (
+                !comment.user ||
+                typeof comment.body !== 'string' ||
+                !comment.body.includes(marker)
+              ) {
+                return false;
+              }
+              if (tokenLogin) {
+                return comment.user.login === tokenLogin;
+              }
+              return comment.user.type === 'Bot';
+            };
+            // 若存在多条（例如历史遗留），取最新的一条原地更新，其余保持不动。
             const existing = comments
-              // 只认本 workflow 身份（GITHUB_TOKEN → github-actions[bot]）创建、
-              // 且正文仍含 marker 的评论；他人或其他 bot 的评论一律不参与。
-              .filter((comment) =>
-                comment.user &&
-                comment.user.type === 'Bot' &&
-                comment.user.login === commentAuthorLogin &&
-                typeof comment.body === 'string' &&
-                comment.body.includes(marker)
-              )
-              // 若存在多条（例如历史遗留），取最新的一条原地更新，其余保持不动。
+              .filter(isOwnComment)
               .sort((a, b) =>
                 new Date(b.created_at) - new Date(a.created_at) || b.id - a.id
               )[0];
