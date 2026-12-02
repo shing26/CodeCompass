@@ -45,15 +45,19 @@ runs:
       with:
         node-version: '24'
 
-    - name: Install workspace dependencies
+    # Only services/control-plane is on the pr-summary path. Its esbuild bundle
+    # pulls packages/contracts and packages/bridge-adapters source through
+    # relative imports, so those packages need no install or build output, and
+    # the web SPA (apps/repoqa-web) is never loaded by pr-summary.
+    - name: Install control-plane dependencies
       shell: bash
       working-directory: ${{ github.workspace }}
-      run: npm run install:all
+      run: npm ci --prefix services/control-plane
 
-    - name: Build workspace
+    - name: Build control-plane CLI
       shell: bash
       working-directory: ${{ github.workspace }}
-      run: npm run build
+      run: npm run build --prefix services/control-plane
 
     - name: Run CodeCompass PR summary
       id: summary
