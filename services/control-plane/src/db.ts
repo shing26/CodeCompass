@@ -75,6 +75,7 @@ CREATE TABLE IF NOT EXISTS repos (
   index_parsed INTEGER NOT NULL DEFAULT 0,
   index_total INTEGER NOT NULL DEFAULT 0,
   repo_commit TEXT,
+  indexed_at TEXT,
   suggested_subdirs TEXT,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
@@ -316,6 +317,11 @@ export function openDb(dbPath: string): Database.Database {
   // 值可携带它，Modal 从 catalog 轮询行数据（异步前只在 worker 返回值上，会丢）。
   if (!repoColumns.some((column) => column.name === 'suggested_subdirs')) {
     db.exec('ALTER TABLE repos ADD COLUMN suggested_subdirs TEXT');
+  }
+  // CC-2 — index completion time, distinct from updated_at (which also moves
+  // on status/count updates). Old databases converge with a NULL value.
+  if (!repoColumns.some((column) => column.name === 'indexed_at')) {
+    db.exec('ALTER TABLE repos ADD COLUMN indexed_at TEXT');
   }
   // Issue 05: richer symbol metadata for deterministic call chains.
   const symbolColumns = db

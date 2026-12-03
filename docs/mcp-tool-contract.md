@@ -75,3 +75,50 @@ python scripts/e2e/mcp_conformance.py --server-cmd "<启动服务的命令>"
 **schema 保真度规则**（改 handler 返回形状时同步改 `output-schemas.ts`，否则运行时即红）：`JSON.stringify` 丢弃 `undefined` 的字段必须 `.optional()`；含 `null` 的字段必须 `.nullable()`；一律普通 `z.object`（非 strict）——`verification` 回执等加性字段永远兼容。`module_evolution` / `plan_evolution` 运行时双形状（计划 / 约定冲突），因 SDK 顶层只接受对象 schema（union 会在校验时崩），声明为全字段 optional 的单对象形状，仅 `verification` 必填。
 
 **通用断言**：即第五节的第 ⑦ 项——声明了 outputSchema 的工具，成功调用必须返回对象型 structuredContent（零项目数据依赖，可对任意实现跑；无 outputSchema 的服务端 vacuous 通过，不算违规）。
+
+## 七、索引新鲜度 freshness（CC-2，v1.11）
+
+17 个工具的成功结果都携带索引新鲜度，用于回答「这次结论对应的索引是否仍与工作区一致」。它是**纯加性字段**：不改既有字段语义、不改工具名或必填参数；文本通道与 structuredContent 同步出现（`trace_call_chain` 的 `_meta` 例外见下）。
+
+### 7.1 数据
+
+- `repos.indexed_at`：新增列，TEXT NULL，ISO-8601 UTC；索引进入 `ready` 时写入，旧库迁移后为 NULL。**不得复用 `updated_at`**（后者还会随状态/计数更新移动）。
+- `indexedCommit`：`repos.repo_commit` 原值，可能是完整/短哈希、`hash+dirty` 或 `unversioned`。
+- `headCommit`：调用时对 `repo.localPath` 现读 HEAD；HEAD 读取失败为 `null`。
+- `checkedAt`：本次判定时间，ISO-8601 UTC。
+
+### 7.2 对象与挂载位置
+
+```json
+{
+  "state": "fresh | stale | dirty | unknown",
+  "reason": "ok | commit_changed | working_tree_dirty | index_not_ready | not_indexed | unversioned | head_unavailable | repo_path_outside_index",
+  "indexedCommit": "…或 null",
+  "indexedAt": "…或 null",
+  "headCommit": "…或 null",
+  "checkedAt": "…"
+}
+```
+
+- 16 个返回对象的工具：结果**顶层**加 `freshness`。
+- `codecompass_list_repos`：结果顶层加 `freshness`，形状为 `{ "<repoId>": {…}, … }`；`repos[]` 行结构不变。
+- `codecompass_trace_call_chain`：文本仍是裸数组，structuredContent 仍是 `{ items }`；`freshness` 放在 **MCP 结果的 `_meta.freshness`**。这是唯一例外，避免破坏数组形状。
+- `codecompass_remove_repo`：删除后返回 `unknown / not_indexed`。
+
+### 7.3 判定优先级
+
+高到低：`unknown` > `dirty` > `stale` > `fresh`。
+
+1. 仓库不存在 / 未 `ready` / 未索引 → `unknown` + `not_indexed` 或 `index_not_ready`。
+2. 任一 commit 为 `unversioned` → `unknown` + `unversioned`。
+3. 任一 commit 含 `+dirty` → `dirty` + `working_tree_dirty`（即使 SHA 相同）。
+4. 两端 commit 字符串**完全相等** → `fresh` + `ok`。不做短哈希前缀匹配。
+5. SHA 不同 → `stale` + `commit_changed`。
+6. HEAD 读取失败 → `unknown` + `head_unavailable`，工具结果照常返回。
+7. `repoPath` 与索引根不同（嵌套仓库/子目录/外部路径）→ `unknown` + `repo_path_outside_index`，不得拿两个仓库的 HEAD 硬比。
+
+每次工具调用只现读一次 HEAD（2 次 git 子进程：`rev-parse HEAD` + `status --porcelain`），不得在进程内跨调用缓存。`codecompass_list_repos` 对每个仓库逐个判定，单仓失败不影响其他仓的结果。
+
+### 7.4 URL 克隆仓
+
+URL 克隆仓只与索引记录的 `localPath`（本地克隆目录）的 HEAD 比较；**不追踪上游漂移**。上游远程分支前进不会让 `freshness` 变 `stale`，只有本地克隆工作区变化才会。

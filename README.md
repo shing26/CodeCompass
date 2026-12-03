@@ -8,7 +8,7 @@
 
 > **产品面（唯一权威，ADR-0021）**：**MCP 17 工具 + CLI 是对外承诺面**；Web 工作台是维护者自己的 **dogfooding 驾驶舱与演示面**（内部工具，不是并列的第二产品，不作为对外承诺）。新想法只有两条通道：增强事实面并说清降低哪类误报/提升哪类精度，或改驾驶舱并说清维护者日常怎么用——都答不上来就不做。
 
-[![Version](https://img.shields.io/badge/version-1.10.0-blue.svg?style=flat-square)](https://github.com/shing26/CodeCompass/releases/tag/v1.10.0)
+[![Version](https://img.shields.io/badge/version-1.11.0-blue.svg?style=flat-square)](https://github.com/shing26/CodeCompass/releases/tag/v1.11.0)
 [![CI](https://github.com/shing26/CodeCompass/actions/workflows/ci.yml/badge.svg)](https://github.com/shing26/CodeCompass/actions/workflows/ci.yml)
 [![Node](https://img.shields.io/badge/node-%3E%3D24-339933.svg?style=flat-square&logo=node.js&logoColor=white)](https://nodejs.org/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.x-3178c6.svg?style=flat-square&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
@@ -302,6 +302,8 @@ CodeCompass 原生支持 **Model Context Protocol**（stdio / JSON-RPC），可�
 | `codecompass_plan_evolution` | **演进方案（`module_evolution` 的接替者）**：EXTEND 挂载点 + 声明级事务边界 + 解耦模式与脚手架；DEPRECATE 固定点级联孤立死代码 + 清理 Checklist（补丁仍归 LLM 层） |
 <!-- mcp-tools:end -->
 
+自 **v1.11.0** 起，每个工具结果都携带 `freshness`（`state` / `reason` / `indexedCommit` / `indexedAt` / `headCommit` / `checkedAt`），用 `fresh` / `stale` / `dirty` / `unknown` 标出索引与当前工作区是否一致。16 个对象工具放在结果顶层，`codecompass_list_repos` 按 repoId 映射；`codecompass_trace_call_chain` 为保持裸数组形状，唯一放在 MCP 结果 `_meta.freshness`。完整判定规则见 [`docs/mcp-tool-contract.md`](docs/mcp-tool-contract.md#七索引新鲜度-freshnesscc-2v111)。
+
 ### 接入 Claude Desktop
 
 编辑 `claude_desktop_config.json`（Windows：`%APPDATA%\Claude\claude_desktop_config.json`；macOS：`~/Library/Application Support/Claude/claude_desktop_config.json`）：
@@ -429,7 +431,7 @@ npm run e2e         # Python 端到端门禁（需先 npm run build）
 - [x] **v1.9.0**：MCP 协议人体工学批——17 工具签名零变化，annotations（15 只读 / remove_repo destructive / index_repo 非幂等）、isError 结构化错误契约（四种机器可读错误码 + 恢复 hint）、索引进度 `notifications/progress`（ADR-0016 轮询仍为权威）、`GET /api/audit/mcp/summary` + 驾驶舱「Agent 活动」视图（agent 用量第一次可被维护者看见）；明确拒绝 sampling、deferred structuredContent
 - [x] **v1.10.0（当前版本）**：structuredContent + outputSchema（v1.9 票 05 解冻）——17 工具声明 outputSchema（单一注册表 `mcp/output-schemas.ts`，SDK 硬校验成功结果）、structuredContent 由掩码后文本反序列化（R1 双通道构造性成立，文本通道逐字节不变）、trace_call_chain 数组的 `{items}` 包装、conformance 探针 ⑦（可对任意实现跑）
 
-当前版本：`v1.10.0`（版本单一源 `services/control-plane/src/version.ts`；CHANGELOG 含 0.5.x–1.10.0 完整条目）。
+当前版本：`v1.11.0`（版本单一源 `services/control-plane/src/version.ts`；CHANGELOG 含 0.5.x–1.11.0 完整条目）。
 
 ---
 

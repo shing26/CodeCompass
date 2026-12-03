@@ -11,7 +11,12 @@ import { MCP_OUTPUT_SCHEMAS } from './output-schemas';
 import { EventBus } from '../events';
 import { ServerLogger } from '../log-sink';
 import type { Repo } from '../ingest/repoqa-repos';
-import { RepoQARepos, deriveLocalRepoName, type RepoSymbol } from '../ingest/repoqa-repos';
+import {
+  RepoQARepos,
+  deriveLocalRepoName,
+  readRepoHeadSync,
+  type RepoSymbol
+} from '../ingest/repoqa-repos';
 import { RepoQAWorker } from '../ingest/repoqa-worker';
 import { resolveCallChain } from '../engine/repoqa-callchain';
 import { buildDashboard } from '../engine/repoqa-dashboard';
@@ -1170,6 +1175,158 @@ export function mcpScan(deps: McpDeps, args: McpToolHandlerArgs): Record<string,
 }
 
 /* ------------------------------------------------------------------ */
+/* CC-2 index freshness                                                */
+/* ------------------------------------------------------------------ */
+
+export type FreshnessState = 'fresh' | 'stale' | 'dirty' | 'unknown';
+export type FreshnessReason =
+  | 'ok'
+  | 'commit_changed'
+  | 'working_tree_dirty'
+  | 'index_not_ready'
+  | 'not_indexed'
+  | 'unversioned'
+  | 'head_unavailable'
+  | 'repo_path_outside_index';
+
+export interface Freshness {
+  state: FreshnessState;
+  reason: FreshnessReason;
+  indexedCommit: string | null;
+  indexedAt: string | null;
+  headCommit: string | null;
+  checkedAt: string;
+}
+
+function makeFreshness(
+  state: FreshnessState,
+  reason: FreshnessReason,
+  repo: Repo | undefined,
+  headCommit: string | null,
+  checkedAt: string
+): Freshness {
+  return {
+    state,
+    reason,
+    indexedCommit: repo?.commit ?? null,
+    indexedAt: repo?.indexedAt ?? null,
+    headCommit,
+    checkedAt
+  };
+}
+
+/**
+ * CC-2 §2.2 — one call-time decision per repo. Never throws: a HEAD read
+ * failure degrades to `unknown/head_unavailable` and the tool still answers.
+ * Commit equality is exact (no short-hash prefix matching); any `+dirty`
+ * suffix wins over equality; `unversioned` on either side is a hard unknown.
+ */
+export function computeRepoFreshness(
+  repo: Repo | undefined,
+  options: { repoPath?: string } = {}
+): Freshness {
+  const checkedAt = new Date().toISOString();
+  if (!repo) return makeFreshness('unknown', 'not_indexed', undefined, null, checkedAt);
+
+  if (options.repoPath !== undefined) {
+    const target = RepoQARepos.normalizeLocalPath(options.repoPath);
+    const root = RepoQARepos.normalizeLocalPath(repo.localPath);
+    if (target !== root) {
+      // A nested repo / subdirectory / external path is a different working
+      // tree. Do not compare its HEAD against this index's commit.
+      return makeFreshness('unknown', 'repo_path_outside_index', repo, null, checkedAt);
+    }
+  }
+
+  if (repo.status !== 'ready') {
+    return makeFreshness('unknown', 'index_not_ready', repo, null, checkedAt);
+  }
+  if (!repo.commit) {
+    return makeFreshness('unknown', 'not_indexed', repo, null, checkedAt);
+  }
+
+  const head = readRepoHeadSync(repo.localPath);
+  if (repo.commit === 'unversioned') {
+    return makeFreshness('unknown', 'unversioned', repo, head, checkedAt);
+  }
+  if (head === null) {
+    return makeFreshness('unknown', 'head_unavailable', repo, null, checkedAt);
+  }
+  if (repo.commit.includes('+dirty') || head.includes('+dirty')) {
+    return makeFreshness('dirty', 'working_tree_dirty', repo, head, checkedAt);
+  }
+  if (repo.commit === head) {
+    return makeFreshness('fresh', 'ok', repo, head, checkedAt);
+  }
+  return makeFreshness('stale', 'commit_changed', repo, head, checkedAt);
+}
+
+/** `list_repos` freshness is a per-repo map; one bad repo cannot poison the rest. */
+export function computeListFreshness(deps: McpDeps): Record<string, Freshness> {
+  const map: Record<string, Freshness> = {};
+  for (const repo of deps.repoqa.listRepos()) {
+    try {
+      map[repo.id] = computeRepoFreshness(repo);
+    } catch {
+      map[repo.id] = makeFreshness(
+        'unknown',
+        'head_unavailable',
+        repo,
+        null,
+        new Date().toISOString()
+      );
+    }
+  }
+  return map;
+}
+
+/**
+ * `get_pr_impact` is the only tool addressed by `repoPath`. Prefer the exact
+ * indexed root; a path merely *inside* an indexed repo still maps to that row
+ * so freshness can report `repo_path_outside_index` instead of `not_indexed`.
+ */
+export function findRepoForRepoPath(deps: McpDeps, repoPath: string): Repo | undefined {
+  const repos = deps.repoqa.listRepos();
+  const target = RepoQARepos.normalizeLocalPath(repoPath);
+  const exact = repos.find(
+    (repo) => RepoQARepos.normalizeLocalPath(repo.localPath) === target
+  );
+  if (exact) return exact;
+  const resolved = path.resolve(repoPath);
+  return repos.find((repo) => {
+    const relative = path.relative(path.resolve(repo.localPath), resolved);
+    return relative !== '' && !relative.startsWith('..') && !path.isAbsolute(relative);
+  });
+}
+
+function freshnessForTool(
+  deps: McpDeps,
+  tool: string,
+  args: McpToolHandlerArgs,
+  value: Record<string, unknown>
+): Freshness | Record<string, Freshness> {
+  if (tool === 'codecompass_list_repos') return computeListFreshness(deps);
+  if (tool === 'codecompass_get_pr_impact') {
+    const repoPath = String(args.repoPath ?? '');
+    const repo = repoPath ? findRepoForRepoPath(deps, repoPath) : undefined;
+    return computeRepoFreshness(repo, repoPath ? { repoPath } : {});
+  }
+
+  let repoId = args.repoId;
+  if (
+    (tool === 'codecompass_index_repo' || tool === 'codecompass_remove_repo') &&
+    typeof value.repoId === 'string'
+  ) {
+    repoId = value.repoId;
+  }
+  const raw = typeof repoId === 'string' ? repoId.trim() : '';
+  const repo = raw
+    ? deps.repoqa.getRepo(raw) ?? deps.repoqa.listRepos().find((candidate) => candidate.name === raw)
+    : undefined;
+  return computeRepoFreshness(repo);
+}
+
+/* ------------------------------------------------------------------ */
 /* MCP server (SDK)                                                    */
 /* ------------------------------------------------------------------ */
 
@@ -1220,7 +1377,7 @@ function zodShapeFor(meta: McpToolMeta): Record<string, z.ZodType> {
  * Masking here covers all 17 tools and every tool added later. Exported so the
  * egress layer itself is unit-tested (not just the two paths that self-mask).
  */
-export function textResult(value: unknown) {
+export function textResult(value: unknown, meta?: Record<string, unknown>) {
   const text = maskSensitiveText(
     typeof value === 'string'
       ? value
@@ -1244,7 +1401,8 @@ export function textResult(value: unknown) {
   }
   return {
     content: [{ type: 'text' as const, text }],
-    ...(structuredContent === undefined ? {} : { structuredContent })
+    ...(structuredContent === undefined ? {} : { structuredContent }),
+    ...(meta === undefined ? {} : { _meta: meta })
   };
 }
 
@@ -1338,13 +1496,31 @@ export function createMcpServer(deps: McpDeps): McpServer {
   };
 
   /* v1.5 票 02 — 对象载荷在出库前附 verification 回执（增量字段，17 个
-   * 输入签名零变化）。root 解析失败不阻塞交付：回执退 UNCHECKED。 */
-  const withVerificationReceipt = async (
+   * 输入签名零变化）。root 解析失败不阻塞交付：回执退 UNCHECKED。
+   * CC-2 — the same chokepoint appends freshness. Object payloads get a
+   * top-level key (text + structuredContent stay in sync); trace_call_chain
+   * keeps its bare-array text/{items} shape and carries `_meta.freshness`. */
+  const withResultEnvelope = async (
     tool: string,
     args: McpToolHandlerArgs,
     value: unknown
-  ): Promise<unknown> => {
-    if (value === null || typeof value !== 'object' || Array.isArray(value)) return value;
+  ): Promise<{ value: unknown; meta?: Record<string, unknown> }> => {
+    if (value === null || typeof value !== 'object') return { value };
+
+    let freshness: Freshness | Record<string, Freshness>;
+    try {
+      freshness = freshnessForTool(deps, tool, args, value as Record<string, unknown>);
+    } catch {
+      freshness = makeFreshness(
+        'unknown',
+        'head_unavailable',
+        undefined,
+        null,
+        new Date().toISOString()
+      );
+    }
+    if (Array.isArray(value)) return { value, meta: { freshness } };
+
     let root: string | undefined;
     const repoId = (args as { repoId?: unknown }).repoId;
     if (typeof repoId === 'string' && repoId) {
@@ -1358,7 +1534,7 @@ export function createMcpServer(deps: McpDeps): McpServer {
     // 其余工具拿到同名参数不得据此当仓库根：那等于替调用方猜仓库，锚点校验基准就不可信了。
     if (!root) root = receiptRootFromRepoPath(tool, args);
     const verification = await buildVerificationReceipt({ tool, value, root });
-    return { ...(value as Record<string, unknown>), verification };
+    return { value: { ...(value as Record<string, unknown>), verification, freshness } };
   };
 
   const registerPlain = (
@@ -1380,9 +1556,9 @@ export function createMcpServer(deps: McpDeps): McpServer {
       async (args: McpToolHandlerArgs, extra?: McpToolExtra) => {
         const startedAt = performance.now();
         try {
-          const value = await withVerificationReceipt(meta.name, args, await handler(args, extra));
-          audit(meta.name, args, { ok: true, value }, startedAt);
-          return textResult(value);
+          const envelope = await withResultEnvelope(meta.name, args, await handler(args, extra));
+          audit(meta.name, args, { ok: true, value: envelope.value }, startedAt);
+          return textResult(envelope.value, envelope.meta);
         } catch (error) {
           // Audit then classify (票 02): McpToolError becomes a structured
           // isError payload so agents can branch on code + hint; anything
