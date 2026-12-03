@@ -1,5 +1,24 @@
 # Changelog
 
+## [1.11.0] - 2026-12-04
+
+**CC-2 索引新鲜度写进工具回执：17 个 MCP 工具的结果都带 `freshness`，索引落后、工作区脏或无法比较时显式标出。**
+
+### 新增
+
+- **`freshness`（全 17 工具）**：`state`（`fresh` / `stale` / `dirty` / `unknown`）与 `reason`（`ok` / `commit_changed` / `working_tree_dirty` / `index_not_ready` / `not_indexed` / `unversioned` / `head_unavailable` / `repo_path_outside_index`），同时给出 `indexedCommit` / `indexedAt` / `headCommit` / `checkedAt`。16 个返回对象的工具把 `freshness` 放在结果顶层；`codecompass_list_repos` 按 repoId 映射；`codecompass_trace_call_chain` 保持文本裸数组与 structuredContent `{items}`，唯一例外放在 MCP 结果 `_meta.freshness`。
+- **`repos.indexed_at`**：新增 TEXT NULL 列，ISO-8601 UTC；索引进入 `ready` 时写入，旧库迁移后为 NULL。不复用 `updated_at`，HTTP `/api/repos` 既有字段不变。
+
+### 判定与边界
+
+- 优先级 `unknown` > `dirty` > `stale` > `fresh`；commit 字符串完全相等才判 `fresh`（不做短哈希前缀匹配）；任一 commit 含 `+dirty` 判 `dirty`；`unversioned` 判 `unknown`。
+- 每次工具调用现读一次 `repo.localPath` 的 HEAD，不在进程内跨调用缓存；HEAD 读取失败返回 `unknown/head_unavailable`，工具照常返回。
+- `get_pr_impact` 的 `repoPath` 与索引根不同但仍在索引根内（嵌套仓库/子目录）返回 `unknown/repo_path_outside_index`，不硬比两个仓库的 HEAD；索引根外的真外部路径不属于 freshness 覆盖范围，沿用既有信任守卫以 `invalid_argument` / `isError` 拒绝。URL 克隆仓只与 `localPath` HEAD 比较，不追踪上游漂移。
+
+### 验证
+
+- `npm run typecheck`、`npm test`、`npm run test:web`、`npm run test:bridge`、`npm run e2e` 全绿（实测计数见 PR 正文与回执）。
+
 ## [1.10.0] - 2026-11-02
 
 **MCP 返回载荷协议级校验：17 工具声明 outputSchema，成功结果同时携带 structuredContent——宿主可按 schema 机器读结果。** v1.9 登记 deferred 的票 05 解冻（`.scratch/mcp-structured-output/`）；文本通道逐字节不变、输入契约零变化，纯加性批。

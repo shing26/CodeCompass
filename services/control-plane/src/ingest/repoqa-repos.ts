@@ -32,6 +32,8 @@ export interface Repo {
    * outside a git work tree. Anchors inherit it for time-space replay.
    */
   commit?: string;
+  /** CC-2 — ISO-8601 UTC completion time of the last full index (NULL on legacy rows). */
+  indexedAt?: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -97,17 +99,27 @@ export interface GateRunRow {
  * `unversioned` outside a git work tree or when git is unavailable.
  * Synchronous by design: callers persist it in create/upsert/update flows.
  */
-export function resolveRepoCommitSync(localPath: string): string {
+export function readRepoHeadSync(localPath: string): string | null {
   try {
     const head = spawnSync('git', ['rev-parse', 'HEAD'], { cwd: localPath, encoding: 'utf8' });
     const hash = head.stdout?.trim() ?? '';
-    if (head.status !== 0 || !/^[0-9a-f]{7,40}$/i.test(hash)) return 'unversioned';
+    if (head.status !== 0 || !/^[0-9a-f]{7,40}$/i.test(hash)) return null;
     const status = spawnSync('git', ['status', '--porcelain'], { cwd: localPath, encoding: 'utf8' });
     if (status.status !== 0) return hash;
     return status.stdout?.trim() ? `${hash}+dirty` : hash;
   } catch {
-    return 'unversioned';
+    return null;
   }
+}
+
+/**
+ * Issue 23 / ADR-0010 — same read as `readRepoHeadSync`, but folds "not a git
+ * work tree / git unavailable" into the persisted `unversioned` sentinel.
+ * CC-2 needs the distinction: a NULL head means the read itself failed
+ * (`head_unavailable`), while `unversioned` is a real indexed value.
+ */
+export function resolveRepoCommitSync(localPath: string): string {
+  return readRepoHeadSync(localPath) ?? 'unversioned';
 }
 
 /**
@@ -392,6 +404,7 @@ function mapRepo(row: {
   index_parsed: number;
   index_total: number;
   repo_commit: string | null;
+  indexed_at?: string | null;
   suggested_subdirs?: string | null;
   created_at: string;
   updated_at: string;
@@ -422,6 +435,7 @@ function mapRepo(row: {
       ? { indexParsed: row.index_parsed, indexTotal: row.index_total }
       : {}),
     commit: row.repo_commit ?? undefined,
+    indexedAt: row.indexed_at ?? undefined,
     ...(suggestedSubdirs ? { suggestedSubdirs } : {}),
     createdAt: row.created_at,
     updatedAt: row.updated_at
@@ -559,6 +573,7 @@ export class RepoQARepos {
           symbol_count = COALESCE(?, symbol_count),
           index_parsed = COALESCE(?, index_parsed),
           index_total = COALESCE(?, index_total),
+          indexed_at = COALESCE(?, indexed_at),
           updated_at = ?
          WHERE id = ?`
       )
@@ -569,6 +584,7 @@ export class RepoQARepos {
         symbolCount ?? cur.symbolCount,
         progress?.parsed ?? null,
         progress?.total ?? null,
+        status === 'ready' ? now : null,
         now,
         id
       );

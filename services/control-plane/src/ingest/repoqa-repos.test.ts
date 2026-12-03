@@ -8,14 +8,17 @@
 import { describe, expect, it } from 'vitest';
 import { tmpdir } from 'os';
 import { join, sep } from 'path';
-import { mkdirSync, mkdtempSync, rmSync } from 'fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'fs';
+import Database from 'better-sqlite3';
 import { openDb } from '../db';
+import { git } from '../engine/repoqa-diff';
 import {
   RepoQARepos,
   SEARCH_CHUNKS_FTS_SQL,
   SEARCH_CHUNKS_LIKE_SQL,
   escapeLikePattern,
-  ftsPhrase
+  ftsPhrase,
+  readRepoHeadSync
 } from './repoqa-repos';
 import type { RepoChunk } from './repoqa-repos';
 
@@ -33,6 +36,95 @@ function chunk(content: string): RepoChunk {
 describe('escapeLikePattern', () => {
   it('escapes backslash first, then % and _', () => {
     expect(escapeLikePattern('a%b_c\\d')).toBe('a\\%b\\_c\\\\d');
+  });
+});
+
+describe('CC-2 readRepoHeadSync', () => {
+  it('distinguishes clean, dirty and unavailable HEAD states', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'repoqa-head-'));
+    try {
+      writeFileSync(join(dir, 'a.txt'), 'a');
+      expect(readRepoHeadSync(dir)).toBeNull();
+
+      await git(['init', '-q'], dir);
+      await git(['config', 'user.email', 'cc2@test.local'], dir);
+      await git(['config', 'user.name', 'CC2 Test'], dir);
+      await git(['add', '-A'], dir);
+      await git(['commit', '-q', '-m', 'initial'], dir);
+
+      const clean = readRepoHeadSync(dir);
+      expect(clean).toMatch(/^[0-9a-f]{40}$/);
+
+      writeFileSync(join(dir, 'a.txt'), 'b');
+      expect(readRepoHeadSync(dir)).toBe(`${clean}+dirty`);
+
+      rmSync(join(dir, '.git'), { recursive: true, force: true });
+      expect(readRepoHeadSync(dir)).toBeNull();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('CC-2 indexed_at', () => {
+  it('is written when a repo enters ready and survives later non-ready updates', () => {
+    const db = openDb(':memory:');
+    const repoqa = new RepoQARepos(db);
+    repoqa.createRepo({ id: 'r1', name: 'freshness', localPath: 'D:/repo' });
+    expect(repoqa.getRepo('r1')!.indexedAt).toBeUndefined();
+
+    repoqa.updateRepoStatus('r1', 'indexing');
+    expect(repoqa.getRepo('r1')!.indexedAt).toBeUndefined();
+
+    repoqa.updateRepoStatus('r1', 'ready');
+    const stamp = repoqa.getRepo('r1')!.indexedAt;
+    expect(stamp).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
+
+    repoqa.updateRepoStatus('r1', 'error', undefined, undefined, 'boom');
+    expect(repoqa.getRepo('r1')!.indexedAt).toBe(stamp);
+    db.close();
+  });
+
+  it('migrates a legacy repos table to indexed_at NULL without read errors', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'repoqa-indexed-at-'));
+    const dbPath = join(dir, 'legacy.db');
+    const legacy = new Database(dbPath);
+    legacy.exec(`
+      CREATE TABLE repos (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        repo_url TEXT,
+        local_path TEXT NOT NULL,
+        branch TEXT DEFAULT 'main',
+        status TEXT NOT NULL DEFAULT 'idle',
+        error TEXT,
+        file_count INTEGER NOT NULL DEFAULT 0,
+        symbol_count INTEGER NOT NULL DEFAULT 0,
+        index_parsed INTEGER NOT NULL DEFAULT 0,
+        index_total INTEGER NOT NULL DEFAULT 0,
+        repo_commit TEXT,
+        suggested_subdirs TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      )
+    `);
+    legacy
+      .prepare(
+        `INSERT INTO repos (id, name, local_path, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?)`
+      )
+      .run('legacy', 'legacy', 'D:/legacy', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z');
+    legacy.close();
+
+    const db = openDb(dbPath);
+    try {
+      const columns = db.prepare('PRAGMA table_info(repos)').all() as Array<{ name: string }>;
+      expect(columns.some((column) => column.name === 'indexed_at')).toBe(true);
+      expect(new RepoQARepos(db).getRepo('legacy')?.indexedAt).toBeUndefined();
+    } finally {
+      db.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 

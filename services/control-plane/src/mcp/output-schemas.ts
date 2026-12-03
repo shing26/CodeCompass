@@ -44,6 +44,25 @@ const verificationReceipt = z.object({
   )
 });
 
+/** CC-2 — index freshness stamped onto every successful tool result. */
+const freshness = z.object({
+  state: z.enum(['fresh', 'stale', 'dirty', 'unknown']),
+  reason: z.enum([
+    'ok',
+    'commit_changed',
+    'working_tree_dirty',
+    'index_not_ready',
+    'not_indexed',
+    'unversioned',
+    'head_unavailable',
+    'repo_path_outside_index'
+  ]),
+  indexedCommit: z.string().nullable(),
+  indexedAt: z.string().nullable(),
+  headCommit: z.string().nullable(),
+  checkedAt: z.string()
+});
+
 /* packages/contracts/src/repoqa.ts — ConventionAnchor / ConventionAxis / ConventionProfile */
 const conventionAnchor = z.object({ file: z.string(), line: z.number(), symbol: z.string() });
 const conventionCoverage = z.object({ match: z.number(), total: z.number() });
@@ -93,6 +112,7 @@ const listRepos = {
       error: z.string().optional()
     })
   ),
+  freshness: z.record(freshness),
   verification: verificationReceipt
 };
 
@@ -167,6 +187,7 @@ const getDashboard = {
       hops: z.array(z.string())
     })
   ),
+  freshness,
   verification: verificationReceipt
 };
 
@@ -176,6 +197,7 @@ const getConfigEvidence = {
   matchedKeys: z.array(z.object({ key: z.string(), file: z.string(), line: z.number() })),
   totalMatched: z.number(),
   note: z.string(),
+  freshness,
   verification: verificationReceipt
 };
 
@@ -199,6 +221,7 @@ const tour = z.object({
 const getTours = {
   tours: z.array(tour),
   note: z.string().optional(),
+  freshness,
   verification: verificationReceipt
 };
 
@@ -216,6 +239,7 @@ const reverseDeps = {
   ),
   count: z.number(),
   fallback: z.boolean(),
+  freshness,
   verification: verificationReceipt
 };
 
@@ -317,6 +341,7 @@ const getPrImpact = {
     ),
     mermaid: z.string().optional()
   }),
+  freshness,
   verification: verificationReceipt
 };
 
@@ -339,6 +364,7 @@ const getSubgraphContext = {
     prunedCount: z.number(),
     text: z.string()
   }),
+  freshness,
   verification: verificationReceipt
 };
 
@@ -369,6 +395,7 @@ const domainRadar = {
   ),
   topApis: z.array(z.string()),
   persistenceEntities: z.array(z.string()),
+  freshness,
   verification: verificationReceipt
 };
 
@@ -459,6 +486,7 @@ const evolutionEither = {
       suggestion: z.string()
     })
     .optional(),
+  freshness,
   verification: verificationReceipt
 };
 
@@ -481,6 +509,7 @@ const diagnose = {
   ),
   rootCauseSummary: z.string(),
   cockpitDeepLink: z.string(),
+  freshness,
   verification: verificationReceipt
 };
 
@@ -497,6 +526,7 @@ const refactorPlan = {
   impactedFrontendComponents: z.array(z.string()),
   migrationSteps: z.array(z.string()),
   cockpitDeepLink: z.string(),
+  freshness,
   verification: verificationReceipt
 };
 
@@ -507,6 +537,7 @@ const indexRepo = {
   status: z.literal('indexing'),
   localPath: z.string(),
   pollHint: z.string(),
+  freshness,
   verification: verificationReceipt
 };
 
@@ -515,6 +546,7 @@ const removeRepo = {
   removed: z.literal(true),
   repoId: z.string(),
   name: z.string(),
+  freshness,
   verification: verificationReceipt
 };
 
@@ -559,6 +591,7 @@ const scan = {
         .optional()
     })
   ),
+  freshness,
   verification: verificationReceipt
 };
 
@@ -566,6 +599,7 @@ const scan = {
  * —— 与 conventionProfileShape 同源，get_conventions 就是裸 profile + 回执。 */
 const getConventions = {
   ...conventionProfileShape,
+  freshness,
   verification: verificationReceipt
 };
 

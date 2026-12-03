@@ -1816,3 +1816,247 @@ describe('票 05 structuredContent + outputSchema (mcp-structured-output)', () =
     }
   });
 });
+
+async function gitInitRepo(root: string): Promise<void> {
+  await git(['init', '-q'], root);
+  await git(['config', 'user.email', 'cc2@test.local'], root);
+  await git(['config', 'user.name', 'CC2 Test'], root);
+  await git(['add', '-A'], root);
+  await git(['commit', '-q', '-m', 'initial'], root);
+}
+
+async function setupGitIndexedRepo(): Promise<TestHarness> {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'repoqa-mcp-fresh-'));
+  const repoDir = path.join(dir, 'repo');
+  await makeSpringRepo(repoDir);
+  await gitInitRepo(repoDir);
+  return bootHarness(dir, repoDir);
+}
+
+async function waitForIndexSettled(harness: TestHarness, repoId: string): Promise<void> {
+  for (let attempt = 0; attempt < 200; attempt += 1) {
+    const repo = harness.repoqa.getRepo(repoId);
+    if (!repo || repo.status !== 'indexing') return;
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+}
+
+describe('CC-2 index freshness in MCP receipts', () => {
+  it('object tools carry fresh top-level freshness in text and structuredContent', async () => {
+    const harness = await setupGitIndexedRepo();
+    const { server, clientTransport } = await startServerPair(harness.deps);
+    try {
+      await rawInitialize(clientTransport);
+      const { text, structured } = await rawCallTool(
+        clientTransport,
+        'codecompass_get_dashboard',
+        { repoId: harness.repo.id }
+      );
+      const parsed = JSON.parse(text);
+      expect(parsed.freshness).toMatchObject({ state: 'fresh', reason: 'ok' });
+      expect(parsed.freshness.indexedCommit).toBe(parsed.freshness.headCommit);
+      expect(Number.isNaN(Date.parse(parsed.freshness.checkedAt))).toBe(false);
+      expect(harness.repoqa.getRepo(harness.repo.id)!.indexedAt).toBeTruthy();
+      expect(structured!.freshness).toEqual(parsed.freshness);
+    } finally {
+      await server.close();
+    }
+  });
+
+  it('reports stale when HEAD advances past the indexed commit', async () => {
+    const harness = await setupGitIndexedRepo();
+    await fs.writeFile(path.join(harness.repo.localPath, 'README.md'), '# advanced\n');
+    await git(['add', '-A'], harness.repo.localPath);
+    await git(['commit', '-q', '-m', 'advance'], harness.repo.localPath);
+    const { server, clientTransport } = await startServerPair(harness.deps);
+    try {
+      await rawInitialize(clientTransport);
+      const { text } = await rawCallTool(clientTransport, 'codecompass_get_dashboard', {
+        repoId: harness.repo.id
+      });
+      const freshness = JSON.parse(text).freshness;
+      expect(freshness).toMatchObject({ state: 'stale', reason: 'commit_changed' });
+      expect(freshness.headCommit).not.toBe(freshness.indexedCommit);
+    } finally {
+      await server.close();
+    }
+  });
+
+  it('reports dirty for a modified working tree even when the SHA matches', async () => {
+    const harness = await setupGitIndexedRepo();
+    await fs.writeFile(path.join(harness.repo.localPath, 'README.md'), '# uncommitted\n');
+    const { server, clientTransport } = await startServerPair(harness.deps);
+    try {
+      await rawInitialize(clientTransport);
+      const { text } = await rawCallTool(clientTransport, 'codecompass_get_dashboard', {
+        repoId: harness.repo.id
+      });
+      const freshness = JSON.parse(text).freshness;
+      expect(freshness).toMatchObject({ state: 'dirty', reason: 'working_tree_dirty' });
+      expect(freshness.headCommit).toContain('+dirty');
+    } finally {
+      await server.close();
+    }
+  });
+
+  it('reports unknown/unversioned for a non-git indexed directory', async () => {
+    const harness = await setupIndexedRepo();
+    const { server, clientTransport } = await startServerPair(harness.deps);
+    try {
+      await rawInitialize(clientTransport);
+      const { text } = await rawCallTool(clientTransport, 'codecompass_get_dashboard', {
+        repoId: harness.repo.id
+      });
+      const freshness = JSON.parse(text).freshness;
+      expect(freshness).toMatchObject({ state: 'unknown', reason: 'unversioned' });
+      expect(freshness.indexedCommit).toBe('unversioned');
+      expect(freshness.headCommit).toBeNull();
+    } finally {
+      await server.close();
+    }
+  });
+
+  it('reports unknown/head_unavailable without failing the tool', async () => {
+    const harness = await setupGitIndexedRepo();
+    await fs.rm(path.join(harness.repo.localPath, '.git'), { recursive: true, force: true });
+    const { server, clientTransport } = await startServerPair(harness.deps);
+    try {
+      await rawInitialize(clientTransport);
+      const { text } = await rawCallTool(clientTransport, 'codecompass_get_dashboard', {
+        repoId: harness.repo.id
+      });
+      const freshness = JSON.parse(text).freshness;
+      expect(freshness).toMatchObject({ state: 'unknown', reason: 'head_unavailable' });
+      expect(freshness.indexedCommit).toMatch(/^[0-9a-f]{40}$/);
+      expect(freshness.headCommit).toBeNull();
+    } finally {
+      await server.close();
+    }
+  });
+
+  it('keeps trace_call_chain text as a bare array and puts freshness in _meta', async () => {
+    const harness = await setupGitIndexedRepo();
+    const { server, clientTransport } = await startServerPair(harness.deps);
+    try {
+      await rawInitialize(clientTransport);
+      const { response, text, structured } = await rawCallTool(
+        clientTransport,
+        'codecompass_trace_call_chain',
+        { repoId: harness.repo.id, symbolOrMethod: 'listOrders' }
+      );
+      const parsed = JSON.parse(text);
+      expect(Array.isArray(parsed)).toBe(true);
+      expect(parsed[0].freshness).toBeUndefined();
+      expect((structured as { freshness?: unknown }).freshness).toBeUndefined();
+      expect(structured).toEqual({ items: parsed });
+      const meta = (response.result as { _meta?: { freshness?: Record<string, unknown> } })._meta;
+      expect(meta?.freshness).toMatchObject({ state: 'fresh', reason: 'ok' });
+    } finally {
+      await server.close();
+    }
+  });
+
+  it('list_repos judges every repo independently and a failed HEAD read cannot poison others', async () => {
+    const harness = await setupGitIndexedRepo();
+    const secondDir = path.join(harness.dir, 'repo2');
+    await makeSpringRepo(secondDir);
+    await gitInitRepo(secondDir);
+    const second = await harness.worker.indexRepo({ localPath: secondDir });
+    expect(second.repo?.status).toBe('ready');
+    await fs.rm(path.join(secondDir, '.git'), { recursive: true, force: true });
+
+    const { server, clientTransport } = await startServerPair(harness.deps);
+    try {
+      await rawInitialize(clientTransport);
+      const { text, structured } = await rawCallTool(clientTransport, 'codecompass_list_repos', {});
+      const parsed = JSON.parse(text);
+      expect(parsed.repos.map((row: { id: string }) => row.id).sort()).toEqual(
+        [harness.repo.id, second.repo!.id].sort()
+      );
+      for (const row of parsed.repos) expect(row.freshness).toBeUndefined();
+      expect(parsed.freshness[harness.repo.id]).toMatchObject({ state: 'fresh', reason: 'ok' });
+      expect(parsed.freshness[second.repo!.id]).toMatchObject({
+        state: 'unknown',
+        reason: 'head_unavailable'
+      });
+      expect(structured!.freshness).toEqual(parsed.freshness);
+    } finally {
+      await server.close();
+    }
+  });
+
+  it('index_repo reports index_not_ready and remove_repo reports not_indexed', async () => {
+    const harness = await setupGitIndexedRepo();
+    const secondDir = path.join(harness.dir, 'repo-indexing');
+    await makeSpringRepo(secondDir);
+    await gitInitRepo(secondDir);
+    const { server, clientTransport } = await startServerPair(harness.deps);
+    try {
+      await rawInitialize(clientTransport);
+      const { text: indexText } = await rawCallTool(clientTransport, 'codecompass_index_repo', {
+        localPath: secondDir
+      });
+      const indexed = JSON.parse(indexText);
+      expect(indexed.status).toBe('indexing');
+      expect(indexed.freshness).toMatchObject({ state: 'unknown', reason: 'index_not_ready' });
+      await waitForIndexSettled(harness, indexed.repoId);
+
+      const { text: removeText } = await rawCallTool(clientTransport, 'codecompass_remove_repo', {
+        repoId: harness.repo.id
+      });
+      const removed = JSON.parse(removeText);
+      expect(removed.removed).toBe(true);
+      expect(removed.freshness).toMatchObject({ state: 'unknown', reason: 'not_indexed' });
+    } finally {
+      await server.close();
+    }
+  });
+
+  it('get_pr_impact compares only the exact indexed root and flags subdirectories', async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'repoqa-mcp-pr-fresh-'));
+    const repoDir = path.join(dir, 'repo');
+    const { base, head } = await makePrFixtureRepo(repoDir);
+    const harness = await bootHarness(dir, repoDir);
+    const { server, clientTransport } = await startServerPair(harness.deps);
+    try {
+      await rawInitialize(clientTransport);
+      const exact = await rawCallTool(clientTransport, 'codecompass_get_pr_impact', {
+        repoPath: repoDir,
+        base,
+        head
+      });
+      expect(JSON.parse(exact.text).freshness).toMatchObject({ state: 'fresh', reason: 'ok' });
+
+      const nested = await rawCallTool(clientTransport, 'codecompass_get_pr_impact', {
+        repoPath: path.join(repoDir, 'src'),
+        base,
+        head
+      });
+      expect(JSON.parse(nested.text).freshness).toMatchObject({
+        state: 'unknown',
+        reason: 'repo_path_outside_index'
+      });
+    } finally {
+      await server.close();
+    }
+  });
+
+  it('URL-indexed repos compare against their localPath HEAD, not an upstream remote', async () => {
+    const harness = await setupGitIndexedRepo();
+    harness.repoqa.upsertByLocalPath({
+      name: harness.repo.name,
+      localPath: harness.repo.localPath,
+      repoUrl: 'https://example.invalid/upstream.git'
+    });
+    const { server, clientTransport } = await startServerPair(harness.deps);
+    try {
+      await rawInitialize(clientTransport);
+      const { text } = await rawCallTool(clientTransport, 'codecompass_get_dashboard', {
+        repoId: harness.repo.id
+      });
+      expect(JSON.parse(text).freshness).toMatchObject({ state: 'fresh', reason: 'ok' });
+    } finally {
+      await server.close();
+    }
+  });
+});
