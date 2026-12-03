@@ -429,7 +429,8 @@ npm run e2e         # Python 端到端门禁（需先 npm run build）
 - [x] **v1.7.0**：工件交付也可验证——真 Chromium 工件门（9 条 fail-closed 检查）+ 旁车回执（三态退出码，UNCHECKED 不算绿）+ release 接线（Release 资产含工件 + `browser-check.json` 回执，CI 真跑）；`data-check` 钩子；工件元数据版本串收口（ADR-0023）
 - [x] **v1.8.0**：chat 流式可感知——服务端 `progress`/`hint`/`heartbeat`（5s 心跳、15s/45s 慢提示、180s 硬超时）+ ChatView 进度行/慢提示 + CLI REPL 进度（ADR-0024）；R5-05 销项
 - [x] **v1.9.0**：MCP 协议人体工学批——17 工具签名零变化，annotations（15 只读 / remove_repo destructive / index_repo 非幂等）、isError 结构化错误契约（四种机器可读错误码 + 恢复 hint）、索引进度 `notifications/progress`（ADR-0016 轮询仍为权威）、`GET /api/audit/mcp/summary` + 驾驶舱「Agent 活动」视图（agent 用量第一次可被维护者看见）；明确拒绝 sampling、deferred structuredContent
-- [x] **v1.10.0（当前版本）**：structuredContent + outputSchema（v1.9 票 05 解冻）——17 工具声明 outputSchema（单一注册表 `mcp/output-schemas.ts`，SDK 硬校验成功结果）、structuredContent 由掩码后文本反序列化（R1 双通道构造性成立，文本通道逐字节不变）、trace_call_chain 数组的 `{items}` 包装、conformance 探针 ⑦（可对任意实现跑）
+- [x] **v1.10.0**：structuredContent + outputSchema（v1.9 票 05 解冻）——17 工具声明 outputSchema（单一注册表 `mcp/output-schemas.ts`，SDK 硬校验成功结果）、structuredContent 由掩码后文本反序列化（R1 双通道构造性成立，文本通道逐字节不变）、trace_call_chain 数组的 `{items}` 包装、conformance 探针 ⑦（可对任意实现跑）
+- [x] **v1.11.0（当前版本）**：CC-2 索引新鲜度——17 个 MCP 工具结果携带 freshness（fresh/stale/dirty/unknown + indexedCommit/indexedAt/headCommit/checkedAt）；16 个对象工具顶层、list_repos 按 repoId、trace_call_chain 放 _meta；repos.indexed_at 在 ready 时写入
 
 当前版本：`v1.11.0`（版本单一源 `services/control-plane/src/version.ts`；CHANGELOG 含 0.5.x–1.11.0 完整条目）。
 
