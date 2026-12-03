@@ -13,7 +13,7 @@
 
 - 优先级 `unknown` > `dirty` > `stale` > `fresh`；commit 字符串完全相等才判 `fresh`（不做短哈希前缀匹配）；任一 commit 含 `+dirty` 判 `dirty`；`unversioned` 判 `unknown`。
 - 每次工具调用现读一次 `repo.localPath` 的 HEAD，不在进程内跨调用缓存；HEAD 读取失败返回 `unknown/head_unavailable`，工具照常返回。
-- `get_pr_impact` 的 `repoPath` 与索引根不同（嵌套仓库/子目录/外部路径）返回 `unknown/repo_path_outside_index`，不硬比两个仓库的 HEAD；URL 克隆仓只与 `localPath` HEAD 比较，不追踪上游漂移。
+- `get_pr_impact` 的 `repoPath` 与索引根不同但仍在索引根内（嵌套仓库/子目录）返回 `unknown/repo_path_outside_index`，不硬比两个仓库的 HEAD；索引根外的真外部路径不属于 freshness 覆盖范围，沿用既有信任守卫以 `invalid_argument` / `isError` 拒绝。URL 克隆仓只与 `localPath` HEAD 比较，不追踪上游漂移。
 
 ### 验证
 
