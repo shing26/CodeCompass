@@ -115,7 +115,7 @@ python scripts/e2e/mcp_conformance.py --server-cmd "<启动服务的命令>"
 4. 两端 commit 字符串**完全相等** → `fresh` + `ok`。不做短哈希前缀匹配。
 5. SHA 不同 → `stale` + `commit_changed`。
 6. HEAD 读取失败 → `unknown` + `head_unavailable`，工具结果照常返回。
-7. `repoPath` 与索引根不同（嵌套仓库/子目录/外部路径）→ `unknown` + `repo_path_outside_index`，不得拿两个仓库的 HEAD 硬比。
+7. `repoPath` 与索引根不同但仍在索引根内（嵌套仓库/子目录）→ `unknown` + `repo_path_outside_index`，不得拿两个仓库的 HEAD 硬比。索引根外的真外部路径不属于 freshness 覆盖范围：`codecompass_get_pr_impact` 沿用既有信任守卫，在分析前返回 `invalid_argument` / `isError` 拒绝，被拒绝的调用不计 freshness。
 
 每次工具调用只现读一次 HEAD（2 次 git 子进程：`rev-parse HEAD` + `status --porcelain`），不得在进程内跨调用缓存。`codecompass_list_repos` 对每个仓库逐个判定，单仓失败不影响其他仓的结果。
 
