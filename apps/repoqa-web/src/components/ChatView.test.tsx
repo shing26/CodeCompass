@@ -1,6 +1,6 @@
 // ChatView tests (v0.24.0 chat-merge): sessions, streaming, cite deep-links
 import { describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ChatView } from './ChatView';
 import { ApiError } from '../client/errorCodes';
@@ -432,5 +432,60 @@ describe('v1.8 进度行在答案开始流式输出后退场（ADR-0024）', () 
     await waitFor(() => expect(screen.getByText(/答案片段/)).toBeInTheDocument());
     await waitFor(() => expect(screen.queryByTestId('chat-progress')).not.toBeInTheDocument());
     expect(screen.getByTestId('chat-stop')).toBeInTheDocument();
+  });
+});
+
+describe('design-ime-enter：IME 组合中的 Enter 不发送', () => {
+  async function flushAsyncWork() {
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+  }
+
+  it('isComposing 为真时 Enter 不发送，草稿保留', async () => {
+    const onSend = vi.fn(
+      async (_message: string): Promise<ChatTurnResult> => ({ answer: '已发送', citations: [], steps: 1, fallback: false })
+    );
+    renderChat({}, onSend);
+    const textarea = await screen.findByTestId('chat-question');
+    fireEvent.change(textarea, { target: { value: '半截问题' } });
+
+    fireEvent.keyDown(textarea, { key: 'Enter', isComposing: true });
+    await flushAsyncWork();
+
+    expect(onSend).not.toHaveBeenCalled();
+    expect(textarea).toHaveValue('半截问题');
+  });
+
+  it('keyCode 229（输入法组合中）时 Enter 不发送', async () => {
+    const onSend = vi.fn(
+      async (_message: string): Promise<ChatTurnResult> => ({ answer: '已发送', citations: [], steps: 1, fallback: false })
+    );
+    renderChat({}, onSend);
+    const textarea = await screen.findByTestId('chat-question');
+    fireEvent.change(textarea, { target: { value: '选词中' } });
+
+    fireEvent.keyDown(textarea, { key: 'Enter', keyCode: 229 });
+    await flushAsyncWork();
+
+    expect(onSend).not.toHaveBeenCalled();
+    expect(textarea).toHaveValue('选词中');
+  });
+
+  it('普通 Enter 仍然发送，Shift+Enter 仍然不发送', async () => {
+    const onSend = vi.fn(
+      async (_message: string): Promise<ChatTurnResult> => ({ answer: '已发送', citations: [], steps: 1, fallback: false })
+    );
+    renderChat({}, onSend);
+    const textarea = await screen.findByTestId('chat-question');
+    fireEvent.change(textarea, { target: { value: '正常问题' } });
+
+    fireEvent.keyDown(textarea, { key: 'Enter', shiftKey: true });
+    await flushAsyncWork();
+    expect(onSend).not.toHaveBeenCalled();
+
+    fireEvent.keyDown(textarea, { key: 'Enter' });
+    await waitFor(() => expect(onSend).toHaveBeenCalledTimes(1));
+    expect(onSend.mock.calls[0][0]).toBe('正常问题');
   });
 });

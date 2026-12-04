@@ -712,6 +712,7 @@ export function ChatView(props: {
                 if (e.target.value) onDismissDraftReady?.();
               }}
               onKeyDown={(e) => {
+                if (e.nativeEvent.isComposing || e.keyCode === 229) return;
                 if (e.key === 'Enter' && !e.shiftKey) {
                   e.preventDefault();
                   void send();
