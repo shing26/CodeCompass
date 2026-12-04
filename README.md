@@ -8,15 +8,15 @@
 
 > **产品面（唯一权威，ADR-0021）**：**MCP 17 工具 + CLI 是对外承诺面**；Web 工作台是维护者自己的 **dogfooding 驾驶舱与演示面**（内部工具，不是并列的第二产品，不作为对外承诺）。新想法只有两条通道：增强事实面并说清降低哪类误报/提升哪类精度，或改驾驶舱并说清维护者日常怎么用——都答不上来就不做。
 
-[![Version](https://img.shields.io/badge/version-1.11.0-blue.svg?style=flat-square)](https://github.com/shing26/CodeCompass/releases/tag/v1.11.0)
+[![Version](https://img.shields.io/badge/version-1.11.0_main-blue.svg?style=flat-square)](https://github.com/shing26/CodeCompass/releases)
 [![CI](https://github.com/shing26/CodeCompass/actions/workflows/ci.yml/badge.svg)](https://github.com/shing26/CodeCompass/actions/workflows/ci.yml)
 [![Node](https://img.shields.io/badge/node-%3E%3D24-339933.svg?style=flat-square&logo=node.js&logoColor=white)](https://nodejs.org/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.x-3178c6.svg?style=flat-square&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 [![React](https://img.shields.io/badge/React-19-61dafb.svg?style=flat-square&logo=react&logoColor=black)](https://react.dev/)
 [![MCP](https://img.shields.io/badge/MCP-17%20tools-8b5cf6.svg?style=flat-square)](https://modelcontextprotocol.io/)
-[![ADR](https://img.shields.io/badge/ADRs-20%20records-f59e0b.svg?style=flat-square)](#adr)
-[![Tests](https://img.shields.io/badge/tests-108%20TS%20files-10b981.svg?style=flat-square)](#quality)
-[![npm](https://img.shields.io/badge/npm-%40codecompass%2Fcli%201.4.0-cb3837.svg?style=flat-square&logo=npm&logoColor=white)](https://www.npmjs.com/package/@codecompass/cli)
+[![ADR](https://img.shields.io/badge/ADRs-24%20records-f59e0b.svg?style=flat-square)](#adr)
+[![Tests](https://img.shields.io/badge/tests-116%20TS%20files-10b981.svg?style=flat-square)](#quality)
+[![npm](https://img.shields.io/badge/npm-%40codecompass%2Fcli%201.10.0-cb3837.svg?style=flat-square&logo=npm&logoColor=white)](https://www.npmjs.com/package/@codecompass/cli)
 [![License](https://img.shields.io/badge/license-MIT-gray.svg?style=flat-square)](./LICENSE)
 
 [为什么](#why) • [产品一览](#gallery) • [核心特性](#features) • [已知限制](#limitations) • [快速上手](#quickstart) • [MCP 接入](#mcp) • [架构治理](#adr) • [质量门禁](#quality) • [路线图](#roadmap)
@@ -325,7 +325,7 @@ CodeCompass 原生支持 **Model Context Protocol**（stdio / JSON-RPC），可�
 
 ### 版本实情（重要）
 
-npm registry 上 `@codecompass/cli` 最新为 **1.10.0**（2026-11-02 发布；structuredContent + outputSchema 批，见 CHANGELOG）。上架节奏：0.31.0 → 1.4.0 → 1.5.0 → 1.7.0 → 1.8.0 → 1.9.0 → **1.10.0**；**1.4.1 / 1.4.2 / 1.5.1 / 1.6.0 只有 git tag，未单独上架**。本仓库工作树 = npm 上的 1.10.0（`git tag v1.10.0`）。`npx -y @codecompass/cli mcp /path/to/your/repo` 即得全部 17 个工具；若要用比 npm 更新的工作树提交，按上文 clone + `npm run build` 后：
+npm registry 上 `@codecompass/cli` 最新为 **1.10.0**（2026-11-02 发布；structuredContent + outputSchema 批，见 CHANGELOG）；`main` 分支已到 **1.11.0**（索引新鲜度批），但尚未打 tag / 上架。上架节奏：0.31.0 → 1.4.0 → 1.5.0 → 1.7.0 → 1.8.0 → 1.9.0 → **1.10.0**；**1.4.1 / 1.4.2 / 1.5.1 / 1.6.0 只有 git tag，未单独上架**。本仓库工作树 = `main` 的 1.11.0，比 npm 上架版多一档 freshness 能力。`npx -y @codecompass/cli mcp /path/to/your/repo` 即得 npm 版的全部 17 个工具；要用 1.11.0 的 freshness，按上文 clone + `npm run build` 后：
 
 ```bash
 node bin/codecompass.js mcp /path/to/your/repo
@@ -430,9 +430,9 @@ npm run e2e         # Python 端到端门禁（需先 npm run build）
 - [x] **v1.8.0**：chat 流式可感知——服务端 `progress`/`hint`/`heartbeat`（5s 心跳、15s/45s 慢提示、180s 硬超时）+ ChatView 进度行/慢提示 + CLI REPL 进度（ADR-0024）；R5-05 销项
 - [x] **v1.9.0**：MCP 协议人体工学批——17 工具签名零变化，annotations（15 只读 / remove_repo destructive / index_repo 非幂等）、isError 结构化错误契约（四种机器可读错误码 + 恢复 hint）、索引进度 `notifications/progress`（ADR-0016 轮询仍为权威）、`GET /api/audit/mcp/summary` + 驾驶舱「Agent 活动」视图（agent 用量第一次可被维护者看见）；明确拒绝 sampling、deferred structuredContent
 - [x] **v1.10.0**：structuredContent + outputSchema（v1.9 票 05 解冻）——17 工具声明 outputSchema（单一注册表 `mcp/output-schemas.ts`，SDK 硬校验成功结果）、structuredContent 由掩码后文本反序列化（R1 双通道构造性成立，文本通道逐字节不变）、trace_call_chain 数组的 `{items}` 包装、conformance 探针 ⑦（可对任意实现跑）
-- [x] **v1.11.0（当前版本）**：CC-2 索引新鲜度——17 个 MCP 工具结果携带 freshness（fresh/stale/dirty/unknown + indexedCommit/indexedAt/headCommit/checkedAt）；16 个对象工具顶层、list_repos 按 repoId、trace_call_chain 放 _meta；repos.indexed_at 在 ready 时写入
+- [x] **v1.11.0（main，未发布）**：CC-2 索引新鲜度——17 个 MCP 工具结果携带 freshness（fresh/stale/dirty/unknown + indexedCommit/indexedAt/headCommit/checkedAt）；16 个对象工具顶层、list_repos 按 repoId、trace_call_chain 放 _meta；repos.indexed_at 在 ready 时写入
 
-当前版本：`v1.11.0`（版本单一源 `services/control-plane/src/version.ts`；CHANGELOG 含 0.5.x–1.11.0 完整条目）。
+当前 `main` 版本：`v1.11.0`（未发布；版本单一源 `services/control-plane/src/version.ts`，CHANGELOG 含 0.5.x–1.11.0 完整条目）。npm 与 Release 的对外最新版仍是 `v1.10.0`。
 
 ---
 
