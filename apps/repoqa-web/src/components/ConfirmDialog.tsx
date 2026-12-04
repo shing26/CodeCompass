@@ -49,7 +49,7 @@ export function ConfirmDialog({
   return (
     <div
       data-testid="confirm-dialog"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-ink/40"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-scrim/40"
       role="dialog"
       aria-modal="true"
       aria-label={title}
@@ -78,7 +78,7 @@ export function ConfirmDialog({
             data-testid="confirm-ok"
             onClick={onConfirm}
             disabled={busy}
-            className="rounded-md bg-danger px-3 py-1.5 text-xs font-medium text-white hover:bg-danger/90 disabled:opacity-50"
+            className="rounded-md bg-danger px-3 py-1.5 text-xs font-medium text-on-danger hover:bg-danger/90 disabled:opacity-50"
           >
             {busy ? '处理中…' : confirmLabel}
           </button>

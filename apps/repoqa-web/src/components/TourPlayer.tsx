@@ -118,7 +118,7 @@ export function TourPlayer({ tour, onNavigate, onBack }: TourPlayerProps) {
                   >
                     <span
                       className={`mr-1.5 inline-flex h-4 w-4 items-center justify-center rounded-full text-micro font-medium ${
-                        isActive ? 'bg-accent text-white' : 'bg-subtle text-muted'
+                        isActive ? 'bg-accent text-on-accent' : 'bg-subtle text-muted'
                       }`}
                     >
                       {idx + 1}
@@ -151,7 +151,7 @@ export function TourPlayer({ tour, onNavigate, onBack }: TourPlayerProps) {
             type="button"
             data-testid="tour-done"
             onClick={onBack}
-            className="h-8 rounded-md bg-success px-3 text-sm font-medium text-white hover:bg-success/90"
+            className="h-8 rounded-md bg-success px-3 text-sm font-medium text-on-success hover:bg-success/90"
           >
             完成
           </button>
@@ -160,7 +160,7 @@ export function TourPlayer({ tour, onNavigate, onBack }: TourPlayerProps) {
             type="button"
             data-testid="tour-next"
             onClick={() => go(active + 1)}
-            className="h-8 rounded-md bg-accent px-3 text-sm font-medium text-white hover:bg-accent/90"
+            className="h-8 rounded-md bg-accent px-3 text-sm font-medium text-on-accent hover:bg-accent/90"
           >
             下一步 →
           </button>

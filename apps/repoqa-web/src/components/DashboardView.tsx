@@ -88,7 +88,7 @@ export function DashboardView({
             type="button"
             data-testid="open-trace-top"
             onClick={onTraceTop}
-            className="shrink-0 rounded-md bg-accent px-3 py-1.5 text-sm font-medium text-white hover:bg-accent/90"
+            className="shrink-0 rounded-md bg-accent px-3 py-1.5 text-sm font-medium text-on-accent hover:bg-accent/90"
           >
             查调用链
           </button>

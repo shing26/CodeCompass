@@ -175,7 +175,7 @@ export function CommandPalette({
   return (
     <div
       data-testid="command-palette-overlay"
-      className="fixed inset-0 z-50 flex items-start justify-center bg-ink/40 pt-[15vh]"
+      className="fixed inset-0 z-50 flex items-start justify-center bg-scrim/40 pt-[15vh]"
       onClick={onClose}
       onKeyDown={handleKeyDown}
     >

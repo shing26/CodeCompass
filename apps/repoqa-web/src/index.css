@@ -24,6 +24,10 @@
   --color-danger: 220 38 38;
   --color-code: 248 250 252;
   --color-callee: 147 51 234;
+  --color-on-accent: 255 255 255;
+  --color-on-success: 255 255 255;
+  --color-on-danger: 255 255 255;
+  --color-scrim: 15 23 42;
   /* v0.30 票 06：styles.css 清零后其语义别名层退役（A02 时代的双源就此收口）；
      唯 shadow 令牌留存并改引 token——accent 分量不再复刻主题字面量。 */
   --shadow-neon: 0 0 0 1px rgb(var(--color-accent) / 0.16), 0 8px 24px rgb(15 23 42 / 0.06);
@@ -50,6 +54,10 @@
   --color-danger: 248 113 113;
   --color-code: 10 14 28;
   --color-callee: 217 70 239;
+  --color-on-accent: 7 11 24;
+  --color-on-success: 7 11 24;
+  --color-on-danger: 7 11 24;
+  --color-scrim: 2 6 23;
   /* shadow 令牌（与 clean 块同构，accent 分量随本主题） */
   --shadow-neon: 0 0 0 1px rgb(var(--color-accent) / 0.25), 0 0 22px rgb(var(--color-accent) / 0.18);
 }

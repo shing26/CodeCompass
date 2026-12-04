@@ -8,7 +8,7 @@ export function ScenarioGuide(props: { steps: string[] }) {
     >
       {props.steps.map((step, i) => (
         <div className="flex items-center gap-1.5" key={i}>
-          <span className="grid h-4 w-4 shrink-0 place-items-center rounded-full bg-accent text-micro font-bold text-white">
+          <span className="grid h-4 w-4 shrink-0 place-items-center rounded-full bg-accent text-micro font-bold text-on-accent">
             {i + 1}
           </span>
           <span>{step}</span>

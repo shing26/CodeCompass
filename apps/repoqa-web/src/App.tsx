@@ -256,14 +256,14 @@ function WorkbenchShell() {
         {sidebarOpen && (
           <div
             data-testid="sidebar-mask"
-            className="fixed inset-0 z-30 bg-ink/30 md:hidden"
+            className="fixed inset-0 z-30 bg-scrim/30 md:hidden"
             onClick={() => setSidebarOpen(false)}
           />
         )}
         {inspectorOpen && (
           <div
             data-testid="inspector-mask"
-            className="fixed inset-0 z-30 bg-ink/30 md:hidden"
+            className="fixed inset-0 z-30 bg-scrim/30 md:hidden"
             onClick={() => setInspectorOpen(false)}
           />
         )}

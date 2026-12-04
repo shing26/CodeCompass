@@ -20,7 +20,7 @@ export function PrivacyConsentModal({ host, onConfirm, onCancel }: PrivacyConsen
   return (
     <div
       data-testid="consent-modal"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-ink/40"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-scrim/40"
       role="dialog"
       aria-modal="true"
       aria-label="远程模型隐私确认"
@@ -51,7 +51,7 @@ export function PrivacyConsentModal({ host, onConfirm, onCancel }: PrivacyConsen
             type="button"
             data-testid="consent-confirm"
             onClick={onConfirm}
-            className="h-8 rounded-md bg-accent px-3 text-sm font-medium text-white hover:bg-accent/90"
+            className="h-8 rounded-md bg-accent px-3 text-sm font-medium text-on-accent hover:bg-accent/90"
           >
             允许本次会话
           </button>

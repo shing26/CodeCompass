@@ -219,7 +219,7 @@ export function TopBar({
           data-testid="brand-logo"
           className="flex h-8 shrink-0 items-center gap-2 rounded-md border border-line bg-subtle px-2 max-sm:hidden"
         >
-          <span className="grid h-4 w-4 place-items-center rounded-sm bg-accent text-micro font-bold text-white">
+          <span className="grid h-4 w-4 place-items-center rounded-sm bg-accent text-micro font-bold text-on-accent">
             CC
           </span>
           <span className="hidden text-xs font-semibold text-ink lg:inline">CodeCompass</span>
@@ -251,7 +251,7 @@ export function TopBar({
           data-testid="open-import"
           onClick={() => setShowImport(true)}
           aria-label="导入仓库"
-          className="h-8 shrink-0 rounded-md bg-accent px-2 text-sm font-medium text-white hover:bg-accent/90 sm:px-3"
+          className="h-8 shrink-0 rounded-md bg-accent px-2 text-sm font-medium text-on-accent hover:bg-accent/90 sm:px-3"
         >
           导入仓库
         </button>
@@ -510,8 +510,8 @@ export function TopBar({
           aria-label="复制 Agent 上下文"
           className={`h-8 shrink-0 rounded-md px-2.5 text-xs font-medium transition-colors disabled:opacity-50 xl:px-3 ${
             copied
-              ? 'bg-success text-white'
-              : 'bg-accent text-white hover:bg-accent/90'
+              ? 'bg-success text-on-success'
+              : 'bg-accent text-on-accent hover:bg-accent/90'
           }`}
         >
           {copied ? '已复制' : (
