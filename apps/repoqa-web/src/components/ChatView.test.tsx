@@ -489,3 +489,120 @@ describe('design-ime-enter：IME 组合中的 Enter 不发送', () => {
     expect(onSend.mock.calls[0][0]).toBe('正常问题');
   });
 });
+
+describe('design-c2 聊天失败恢复路径', () => {
+  it('发送失败后保留原文、失败落在本轮条目并带重试入口', async () => {
+    const user = userEvent.setup();
+    renderChat({}, async () => {
+      throw new ApiError('boom', 'chat_run_failed', 500);
+    });
+    await user.click(await screen.findByTestId('chat-new-session'));
+    await user.type(screen.getByTestId('chat-question'), '失败的一问');
+    await user.click(screen.getByTestId('chat-send'));
+
+    const failed = await screen.findByTestId('chat-turn-error');
+    expect(failed).toHaveAttribute('role', 'alert');
+    expect(failed).toHaveTextContent('本轮回答失败');
+    expect(failed).toHaveTextContent('失败的一问');
+    expect(screen.getByTestId('chat-question')).toHaveValue('失败的一问');
+    expect(screen.getByTestId('chat-retry')).toBeInTheDocument();
+    expect(screen.getByTestId('chat-messages').querySelectorAll('.chat-msg.user')).toHaveLength(1);
+    // 错误仍对读屏可感知，且顶部错误条没有替代条目级失败态
+    expect(screen.getByTestId('chat-error')).toHaveTextContent('回答中途出错');
+  });
+
+  it('重试复用同一条目、不新增 user 气泡，成功后清除失败标记', async () => {
+    const user = userEvent.setup();
+    let calls = 0;
+    const onSend = vi.fn(async (_message: string): Promise<ChatTurnResult | null> => {
+      calls += 1;
+      if (calls === 1) throw new ApiError('boom', 'chat_run_failed', 500);
+      return { answer: '重试成功', citations: [], steps: 1, fallback: false };
+    });
+    renderChat({}, onSend);
+    await user.click(await screen.findByTestId('chat-new-session'));
+    await user.type(screen.getByTestId('chat-question'), '重试的一问');
+    await user.click(screen.getByTestId('chat-send'));
+
+    await screen.findByTestId('chat-retry');
+    await user.click(screen.getByTestId('chat-retry'));
+
+    await waitFor(() => expect(screen.getByText('重试成功')).toBeInTheDocument());
+    expect(screen.queryByTestId('chat-turn-error')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('chat-retry')).not.toBeInTheDocument();
+    expect(screen.getByTestId('chat-messages').querySelectorAll('.chat-msg.user')).toHaveLength(1);
+    expect(screen.getByTestId('chat-messages').querySelectorAll('.chat-msg.assistant')).toHaveLength(1);
+    expect(onSend).toHaveBeenCalledTimes(2);
+    expect(onSend.mock.calls[0][0]).toBe('重试的一问');
+    expect(onSend.mock.calls[1][0]).toBe('重试的一问');
+  });
+
+  it('回填原文可恢复空 composer，但不覆盖用户重新输入的新内容', async () => {
+    const user = userEvent.setup();
+    renderChat({}, async () => {
+      throw new ApiError('boom', 'chat_run_failed', 500);
+    });
+    await user.click(await screen.findByTestId('chat-new-session'));
+    await user.type(screen.getByTestId('chat-question'), '原始失败问题');
+    await user.click(screen.getByTestId('chat-send'));
+
+    const ta = screen.getByTestId('chat-question');
+    await screen.findByTestId('chat-refill');
+    await user.clear(ta);
+    await user.click(screen.getByTestId('chat-refill'));
+    expect(ta).toHaveValue('原始失败问题');
+
+    await user.clear(ta);
+    await user.type(ta, '已经重新输入的新内容');
+    await user.click(screen.getByTestId('chat-refill'));
+    expect(ta).toHaveValue('已经重新输入的新内容');
+  });
+
+  it('busy 时 textarea 保持可编辑，但 Enter 不会重复发送', async () => {
+    const user = userEvent.setup();
+    const onSend = vi.fn(
+      (_m: string, _handlers: unknown, _sid: string, signal?: AbortSignal) =>
+        new Promise<ChatTurnResult>((_resolve, reject) => {
+          signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')));
+        })
+    );
+    renderChat({}, onSend);
+    await user.click(await screen.findByTestId('chat-new-session'));
+    await user.type(screen.getByTestId('chat-question'), '慢慢想');
+    await user.click(screen.getByTestId('chat-send'));
+
+    const ta = screen.getByTestId('chat-question');
+    await screen.findByTestId('chat-stop');
+    expect(ta).not.toBeDisabled();
+    await user.type(ta, '继续输入');
+    expect(ta).toHaveValue('继续输入');
+    await act(async () => {
+      fireEvent.keyDown(ta, { key: 'Enter' });
+    });
+    expect(onSend).toHaveBeenCalledTimes(1);
+
+    await user.click(screen.getByTestId('chat-stop'));
+  });
+
+  it('主动停止仍显示已停止语义，不渲染失败条目或错误条', async () => {
+    const user = userEvent.setup();
+    const onSend = vi.fn(
+      (_m: string, handlers: { onDelta: (t: string) => void }, _sid: string, signal?: AbortSignal) =>
+        new Promise<ChatTurnResult>((_resolve, reject) => {
+          handlers.onDelta('中断前已收到的部分答案');
+          signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')));
+        })
+    );
+    renderChat({}, onSend);
+    await user.click(await screen.findByTestId('chat-new-session'));
+    await user.type(screen.getByTestId('chat-question'), '可以停吗');
+    await user.click(screen.getByTestId('chat-send'));
+
+    await user.click(await screen.findByTestId('chat-stop'));
+    await waitFor(() => expect(screen.getByTestId('chat-timing')).toHaveTextContent('已停止'));
+    expect(screen.getByText(/中断前已收到的部分答案/)).toBeInTheDocument();
+    expect(screen.queryByTestId('chat-turn-error')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('chat-retry')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('chat-error')).not.toBeInTheDocument();
+  });
+});
