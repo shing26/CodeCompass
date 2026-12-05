@@ -443,4 +443,106 @@ describe('ImportRepoModal — repository ingestion hub (Issue 19)', () => {
     render(<ImportRepoModal {...baseProps()} />);
     expect(screen.queryByTestId('import-sample')).not.toBeInTheDocument();
   });
+
+  // —— C3: state-surface semantics (import modal) ———
+  // These assertions are red on the pre-C3 implementation: it had no sample
+  // error state, no role="alert" on any error surface, and no max-height /
+  // overflow classes on the panel.
+
+  it('C3: a failed sample load shows a danger alert and the button can retry without closing', async () => {
+    const user = userEvent.setup();
+    const onLoadSample = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('sample exploded'))
+      .mockResolvedValueOnce(undefined);
+    const onClose = vi.fn();
+    render(<ImportRepoModal {...baseProps({ onLoadSample, onClose })} />);
+
+    const sampleButton = screen.getByTestId('import-sample');
+    await user.click(sampleButton);
+
+    // Visible, screen-reader-announced failure; dialog stays open.
+    await waitFor(() =>
+      expect(screen.getByTestId('import-sample-error')).toHaveTextContent('sample exploded')
+    );
+    expect(screen.getByTestId('import-sample-error')).toHaveAttribute('role', 'alert');
+    expect(screen.getByRole('alert')).toHaveTextContent('sample exploded');
+    expect(onClose).not.toHaveBeenCalled();
+
+    // The button recovers and a second click retries the load.
+    expect(sampleButton).toBeEnabled();
+    await user.click(sampleButton);
+    await waitFor(() => expect(onLoadSample).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+  });
+
+  it('C3: the local import error container has role="alert" and danger styling', async () => {
+    const user = userEvent.setup();
+    const onImportLocal = vi.fn().mockRejectedValue(new Error('path not found'));
+    render(<ImportRepoModal {...baseProps({ onImportLocal })} />);
+
+    await user.type(screen.getByTestId('import-name'), 'bad');
+    await user.type(screen.getByTestId('import-path'), 'C:/nope');
+    await user.click(screen.getByTestId('import-submit'));
+
+    await waitFor(() => expect(screen.getByTestId('import-local-error')).toBeInTheDocument());
+    const error = screen.getByTestId('import-local-error');
+    expect(error).toHaveAttribute('role', 'alert');
+    expect(error).toHaveClass('text-danger');
+    expect(error).toHaveTextContent('path not found');
+  });
+
+  it('C3: the remote clone error container has role="alert" and danger styling', async () => {
+    const user = userEvent.setup();
+    const onCloneRemote = vi.fn().mockRejectedValue(new Error('clone failed'));
+    render(<ImportRepoModal {...baseProps({ onCloneRemote })} />);
+
+    await user.click(screen.getByTestId('import-tab-remote'));
+    await user.type(screen.getByTestId('import-url'), 'https://github.com/org/nope.git');
+    await user.click(screen.getByTestId('import-clone-submit'));
+
+    await waitFor(() => expect(screen.getByTestId('import-remote-error')).toBeInTheDocument());
+    const error = screen.getByTestId('import-remote-error');
+    expect(error).toHaveAttribute('role', 'alert');
+    expect(error).toHaveClass('text-danger');
+    expect(error).toHaveTextContent('clone failed');
+  });
+
+  it('C3: the panel caps its height and scrolls so bottom actions stay reachable', () => {
+    render(<ImportRepoModal {...baseProps({ onLoadSample: vi.fn() })} />);
+
+    const panel = screen.getByTestId('import-dialog-panel');
+    expect(panel).toHaveClass('max-h-[calc(100vh-2rem)]');
+    expect(panel).toHaveClass('overflow-y-auto');
+    // Width must stay 26rem — desktop look unchanged.
+    expect(panel).toHaveClass('w-[26rem]');
+  });
+
+  it('C3: clone-retry guidance stays a warning hint without role="alert"', async () => {
+    const user = userEvent.setup();
+    let releaseClone: (repo: Repo) => void = () => {};
+    const onCloneRemote = vi.fn().mockReturnValue(
+      new Promise<Repo>((resolve) => {
+        releaseClone = resolve;
+      })
+    );
+    const { rerender } = render(<ImportRepoModal {...baseProps({ onCloneRemote })} />);
+
+    await user.click(screen.getByTestId('import-tab-remote'));
+    await user.type(screen.getByTestId('import-url'), 'https://github.com/org/demo.git');
+    await user.click(screen.getByTestId('import-clone-submit'));
+    await waitFor(() =>
+      expect(screen.getByTestId('import-clone-progress')).toHaveTextContent('正在克隆仓库…')
+    );
+
+    rerender(
+      <ImportRepoModal
+        {...baseProps({ onCloneRemote, cloneRetry: { attempt: 2, backoffMs: 3000 } })}
+      />
+    );
+    const hint = screen.getByTestId('import-clone-retry');
+    expect(hint).toHaveClass('text-warning');
+    expect(hint).not.toHaveAttribute('role');
+    releaseClone(indexingRepo);
+  });
 });
