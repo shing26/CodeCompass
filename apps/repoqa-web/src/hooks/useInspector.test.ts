@@ -1,6 +1,6 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 import { act, renderHook, waitFor } from '@testing-library/react';
-import { useInspector } from './useInspector';
+import { useInspector, invalidateInspectorCache } from './useInspector';
 import type { RepoQAClient } from '../client/RepoQAClient';
 
 function makeClient(overrides: Partial<RepoQAClient> = {}): RepoQAClient {
@@ -168,6 +168,87 @@ describe('useInspector (ticket 05)', () => {
     expect(result.current.file).toBeNull();
     expect(result.current.text).toBeNull();
     expect(result.current.canGoBack).toBe(false);
+  });
+
+  it('does not reuse repo A cache for the same relative path in repo B (P1)', async () => {
+    const getFileRaw = vi.fn((repoId: string, _file: string) =>
+      Promise.resolve(repoId === 'iso-repo-a' ? 'text from repo A' : 'text from repo B')
+    );
+    const client = makeClient({ getFileRaw });
+    const { result, rerender } = renderHook(
+      ({ repoId }: { repoId: string }) => useInspector(client, repoId),
+      { initialProps: { repoId: 'iso-repo-a' } }
+    );
+
+    act(() => {
+      result.current.openFile('isolation/Shared.java', 3);
+    });
+    await waitFor(() => expect(result.current.text).toBe('text from repo A'));
+    expect(getFileRaw).toHaveBeenLastCalledWith('iso-repo-a', 'isolation/Shared.java');
+
+    // Same relative path, different repo: the cache must not answer for B.
+    rerender({ repoId: 'iso-repo-b' });
+    act(() => {
+      result.current.openFile('isolation/Shared.java', 7);
+    });
+
+    await waitFor(() => expect(result.current.text).toBe('text from repo B'));
+    expect(getFileRaw).toHaveBeenCalledTimes(2);
+    expect(getFileRaw).toHaveBeenLastCalledWith('iso-repo-b', 'isolation/Shared.java');
+    expect(result.current.file).toBe('isolation/Shared.java');
+  });
+
+  it('drops an in-flight response when the repo changes before it lands (P1)', async () => {
+    let resolveStale: (text: string) => void = () => {};
+    const getFileRaw = vi.fn(
+      () => new Promise<string>((resolve) => {
+        resolveStale = resolve;
+      })
+    );
+    const client = makeClient({ getFileRaw });
+    const { result, rerender } = renderHook(
+      ({ repoId }: { repoId: string }) => useInspector(client, repoId),
+      { initialProps: { repoId: 'flight-repo-a' } }
+    );
+
+    act(() => {
+      result.current.openFile('flight/Slow.java', 1);
+    });
+    expect(result.current.loading).toBe(true);
+
+    rerender({ repoId: 'flight-repo-b' });
+    expect(result.current.file).toBeNull();
+
+    await act(async () => {
+      resolveStale('stale content from repo A');
+      await Promise.resolve();
+    });
+
+    // The old repo's response must not surface in the new repo's inspector.
+    expect(result.current.file).toBeNull();
+    expect(result.current.text).toBeNull();
+    expect(result.current.loading).toBe(false);
+  });
+
+  it('invalidates one repo cache after reindex so the next open refetches (P1)', async () => {
+    const getFileRaw = vi.fn().mockResolvedValue('content');
+    const client = makeClient({ getFileRaw });
+    const { result } = renderHook(() => useInspector(client, 'reindex-repo'));
+
+    act(() => {
+      result.current.openFile('reindex/A.java', 1);
+    });
+    await waitFor(() => expect(result.current.text).toBe('content'));
+    expect(getFileRaw).toHaveBeenCalledTimes(1);
+
+    // RepoContext calls this right after a successful reindexRepo().
+    invalidateInspectorCache('reindex-repo');
+
+    act(() => {
+      result.current.openFile('reindex/A.java', 2);
+    });
+    await waitFor(() => expect(getFileRaw).toHaveBeenCalledTimes(2));
+    expect(getFileRaw).toHaveBeenLastCalledWith('reindex-repo', 'reindex/A.java');
   });
 
   it('clears the glow decoration after 1.5 seconds', async () => {

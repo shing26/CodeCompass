@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { RepoQAClient } from '../client/RepoQAClient';
 
 /**
@@ -46,7 +46,28 @@ export interface UseInspectorResult extends InspectorState {
   navSeq: number;
 }
 
+/**
+ * File contents keyed by `<repoId>\u0000<file>`. The repo id is part of the
+ * key so two repos that share a relative path (e.g. `src/index.ts`) never
+ * serve each other's source.
+ */
 const FILE_CACHE = new Map<string, string>();
+
+function fileCacheKey(repoId: string, file: string): string {
+  return `${repoId}\u0000${file}`;
+}
+
+/**
+ * Drop every cached file for one repo. RepoContext calls this after a
+ * successful `reindexRepo` so a rebuilt index never serves pre-rebuild text.
+ * Other repos' entries are left alone.
+ */
+export function invalidateInspectorCache(repoId: string): void {
+  const prefix = `${repoId}\u0000`;
+  for (const key of [...FILE_CACHE.keys()]) {
+    if (key.startsWith(prefix)) FILE_CACHE.delete(key);
+  }
+}
 
 /**
  * Drives the Monaco Inspector: loads file contents via file/raw, maintains a
@@ -65,6 +86,15 @@ export function useInspector(client: RepoQAClient, repoId: string | null): UseIn
   const [index, setIndex] = useState(-1);
   const [navSeq, setNavSeq] = useState(0);
   const glowTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Latest committed repo id, readable from async responses that outlive
+  // their render. A response that lands after the repo switched belongs to
+  // the previous repo's file tree, so it must not overwrite the current
+  // file/text. Layout effect: no window where a just-committed switch is
+  // still seen as the old repo by a resolving microtask.
+  const repoIdRef = useRef(repoId);
+  useLayoutEffect(() => {
+    repoIdRef.current = repoId;
+  }, [repoId]);
 
   const show = useCallback((entry: NavEntry, text: string | null) => {
     setState((prev) => ({
@@ -86,6 +116,42 @@ export function useInspector(client: RepoQAClient, repoId: string | null): UseIn
     }, 1500);
   }, []);
 
+  /**
+   * Single load path for openFile/goBack/goForward: read the repo-scoped
+   * cache, otherwise fetch and only apply the response when the repo has not
+   * changed in the meantime. `showLoading` is true only for a fresh open —
+   * history navigation keeps its existing (silent) loading behaviour.
+   */
+  const loadEntry = useCallback(
+    (entry: NavEntry, showLoading: boolean) => {
+      if (!repoId) return;
+      const requestRepoId = repoId;
+      const key = fileCacheKey(requestRepoId, entry.file);
+      const cached = FILE_CACHE.get(key);
+      if (cached !== undefined) {
+        show(entry, cached);
+        return;
+      }
+      if (showLoading) {
+        setState((prev) => ({ ...prev, loading: true, error: null, file: entry.file }));
+      }
+      client
+        .getFileRaw(requestRepoId, entry.file)
+        .then((text) => {
+          if (repoIdRef.current !== requestRepoId) return;
+          FILE_CACHE.set(key, text);
+          show(entry, text);
+        })
+        .catch((err) => {
+          if (repoIdRef.current !== requestRepoId) return;
+          if (showLoading) {
+            setState((prev) => ({ ...prev, loading: false, error: describeFileError(err) }));
+          }
+        });
+    },
+    [client, repoId, show]
+  );
+
   const openFile = useCallback(
     (file: string, line: number, lineEnd?: number, symbolName?: string) => {
       if (!repoId) return;
@@ -93,25 +159,7 @@ export function useInspector(client: RepoQAClient, repoId: string | null): UseIn
       // target file is the currently-open one (state below is unchanged).
       setNavSeq((n) => n + 1);
       const entry: NavEntry = { file, line, lineEnd, symbolName };
-      const cached = FILE_CACHE.get(file);
-      if (cached !== undefined) {
-        show(entry, cached);
-      } else {
-        setState((prev) => ({ ...prev, loading: true, error: null, file }));
-        client
-          .getFileRaw(repoId, file)
-          .then((text) => {
-            FILE_CACHE.set(file, text);
-            show(entry, text);
-          })
-          .catch((err) => {
-            setState((prev) => ({
-              ...prev,
-              loading: false,
-              error: describeFileError(err)
-            }));
-          });
-      }
+      loadEntry(entry, true);
 
       setStack((prev) => {
         const next = prev.slice(0, index + 1);
@@ -121,7 +169,7 @@ export function useInspector(client: RepoQAClient, repoId: string | null): UseIn
       });
       applyGlow(entry);
     },
-    [applyGlow, client, index, repoId, show]
+    [applyGlow, index, loadEntry, repoId]
   );
 
   const goBack = useCallback(() => {
@@ -129,40 +177,24 @@ export function useInspector(client: RepoQAClient, repoId: string | null): UseIn
       const next = Math.max(0, prev - 1);
       const entry = stack[next];
       if (entry) {
-        const cached = FILE_CACHE.get(entry.file);
-        if (cached !== undefined) {
-          show(entry, cached);
-        } else if (repoId) {
-          client.getFileRaw(repoId, entry.file).then((text) => {
-            FILE_CACHE.set(entry.file, text);
-            show(entry, text);
-          });
-        }
+        loadEntry(entry, false);
         applyGlow(entry);
       }
       return next;
     });
-  }, [applyGlow, client, repoId, show, stack]);
+  }, [applyGlow, loadEntry, stack]);
 
   const goForward = useCallback(() => {
     setIndex((prev) => {
       const next = Math.min(stack.length - 1, prev + 1);
       const entry = stack[next];
       if (entry) {
-        const cached = FILE_CACHE.get(entry.file);
-        if (cached !== undefined) {
-          show(entry, cached);
-        } else if (repoId) {
-          client.getFileRaw(repoId, entry.file).then((text) => {
-            FILE_CACHE.set(entry.file, text);
-            show(entry, text);
-          });
-        }
+        loadEntry(entry, false);
         applyGlow(entry);
       }
       return next;
     });
-  }, [applyGlow, client, repoId, show, stack]);
+  }, [applyGlow, loadEntry, stack]);
 
   // Clear when the repo changes.
   useEffect(() => {
