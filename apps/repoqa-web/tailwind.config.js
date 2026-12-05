@@ -23,7 +23,11 @@ export default {
         warning: 'rgb(var(--color-warning) / <alpha-value>)',
         danger: 'rgb(var(--color-danger) / <alpha-value>)',
         code: 'rgb(var(--color-code) / <alpha-value>)',
-        callee: 'rgb(var(--color-callee) / <alpha-value>)'
+        callee: 'rgb(var(--color-callee) / <alpha-value>)',
+        'on-accent': 'rgb(var(--color-on-accent) / <alpha-value>)',
+        'on-success': 'rgb(var(--color-on-success) / <alpha-value>)',
+        'on-danger': 'rgb(var(--color-on-danger) / <alpha-value>)',
+        scrim: 'rgb(var(--color-scrim) / <alpha-value>)'
       },
       boxShadow: {
         neon: 'var(--shadow-neon)'
