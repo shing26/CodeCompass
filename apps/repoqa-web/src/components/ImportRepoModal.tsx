@@ -452,7 +452,8 @@ export function ImportRepoModal({
             {previewError && (
               <p
                 data-testid="import-preview-error"
-                className="mb-2 text-xs text-warning"
+                role="alert"
+                className="mb-2 text-xs text-danger"
               >
                 {previewError}
               </p>

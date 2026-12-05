@@ -241,6 +241,11 @@ describe('ImportRepoModal — repository ingestion hub (Issue 19)', () => {
       )
     );
     expect(screen.getByTestId('import-submit')).toBeEnabled();
+    // C5: preview failure is an error, not a warning hint — align with the other
+    // two error surfaces in this modal (role="alert" + text-danger).
+    const previewError = screen.getByTestId('import-preview-error');
+    expect(previewError).toHaveAttribute('role', 'alert');
+    expect(previewError).toHaveClass('text-danger');
   });
 
   it('clones a remote repo with url + branch (cloning → indexing → auto-close)', async () => {
