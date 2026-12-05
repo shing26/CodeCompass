@@ -68,6 +68,8 @@ export function ImportRepoModal({
 }: ImportRepoModalProps) {
   const [tab, setTab] = useState<Tab>('local');
   const [sampleBusy, setSampleBusy] = useState(false);
+  /** C3 — 示例载入失败必须可见且可重试；此前 catch 只复位 busy，界面毫无反馈。 */
+  const [sampleError, setSampleError] = useState<string | null>(null);
   // 批次 1 验收：非 Windows 平台隐藏浏览按钮（服务端 supported:false 仍是
   // 最终防线——UA 判断只用于展示层平滑，不作为能力真值）。
   const isWindowsHost =
@@ -152,6 +154,7 @@ export function ImportRepoModal({
     setLocalPath('');
     setLocalBusy(false);
     setLocalError(null);
+    setSampleError(null);
     setLocalPhase('idle');
     setLocalImportingRepoId(null);
     setSuggestedSubdirs([]);
@@ -274,7 +277,8 @@ export function ImportRepoModal({
       }}
     >
       <div
-        className="w-[26rem] rounded-lg border border-line bg-surface p-4 shadow-neon"
+        data-testid="import-dialog-panel"
+        className="max-h-[calc(100vh-2rem)] w-[26rem] overflow-y-auto rounded-lg border border-line bg-surface p-4 shadow-neon"
         onClick={(e) => e.stopPropagation()}
       >
         <h2 className="mb-3 text-sm font-semibold text-ink">
@@ -453,7 +457,11 @@ export function ImportRepoModal({
                 {previewError}
               </p>
             )}
-            {localError && <p className="mb-2 text-xs text-danger">{localError}</p>}
+            {localError && (
+              <p data-testid="import-local-error" role="alert" className="mb-2 text-xs text-danger">
+                {localError}
+              </p>
+            )}
             {suggestedSubdirs.length > 0 && (
               <div
                 data-testid="import-suggested-subdirs"
@@ -556,7 +564,11 @@ export function ImportRepoModal({
                 className="mt-1 w-full rounded-md border border-line px-2 py-1.5 text-sm text-ink outline-none focus:border-accent"
               />
             </label>
-            {remoteError && <p className="mb-2 text-xs text-danger">{remoteError}</p>}
+            {remoteError && (
+              <p data-testid="import-remote-error" role="alert" className="mb-2 text-xs text-danger">
+                {remoteError}
+              </p>
+            )}
             {remotePhase === 'cloning' && (
               <div
                 data-testid="import-clone-progress"
@@ -622,15 +634,29 @@ export function ImportRepoModal({
               data-testid="import-sample"
               disabled={sampleBusy}
               onClick={() => {
+                setSampleError(null);
                 setSampleBusy(true);
                 void Promise.resolve(onLoadSample())
                   .then(() => onClose())
-                  .catch(() => setSampleBusy(false));
+                  .catch((err) => {
+                    // C3 — 失败不再静默：复位按钮并给出可读、可重试的错误。
+                    setSampleBusy(false);
+                    setSampleError(describeError(err));
+                  });
               }}
               className="w-full rounded-md border border-line px-3 py-2 text-sm text-muted hover:border-accent hover:text-ink disabled:opacity-50"
             >
               {sampleBusy ? '正在准备示例项目…' : '没有现成的仓库？先载入示例项目'}
             </button>
+            {sampleError && (
+              <p
+                data-testid="import-sample-error"
+                role="alert"
+                className="mt-2 text-xs text-danger"
+              >
+                {sampleError}
+              </p>
+            )}
           </div>
         )}
       </div>
