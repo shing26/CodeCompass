@@ -262,7 +262,7 @@ export function ImportRepoModal({
   return (
     <div
       data-testid="import-dialog"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-ink/40"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-scrim/40"
       role="dialog"
       aria-modal="true"
       aria-label="导入或克隆仓库"
@@ -528,7 +528,7 @@ export function ImportRepoModal({
                 type="submit"
                 data-testid="import-submit"
                 disabled={localBusy || localPhase === 'indexing' || !name.trim() || !localPath.trim()}
-                className="h-8 rounded-md bg-accent px-3 text-sm font-medium text-white hover:bg-accent/90 disabled:opacity-50"
+                className="h-8 rounded-md bg-accent px-3 text-sm font-medium text-on-accent hover:bg-accent/90 disabled:opacity-50"
               >
                 {localBusy ? '导入中…' : '导入'}
               </button>
@@ -602,7 +602,7 @@ export function ImportRepoModal({
                 type="submit"
                 data-testid="import-clone-submit"
                 disabled={remoteBusy || !url.trim()}
-                className="h-8 rounded-md bg-accent px-3 text-sm font-medium text-white hover:bg-accent/90 disabled:opacity-50"
+                className="h-8 rounded-md bg-accent px-3 text-sm font-medium text-on-accent hover:bg-accent/90 disabled:opacity-50"
               >
                 {remotePhase === 'cloning'
                   ? '克隆中…'

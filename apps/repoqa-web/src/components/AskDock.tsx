@@ -45,7 +45,7 @@ export function AskDock(props: { repoName: string; onSubmit: (question: string) 
           type="submit"
           data-testid="ask-dock-send"
           disabled={!text.trim()}
-          className="shrink-0 rounded-full bg-accent px-3 py-1.5 text-xs font-medium text-white hover:bg-accent/90 disabled:opacity-50"
+          className="shrink-0 rounded-full bg-accent px-3 py-1.5 text-xs font-medium text-on-accent hover:bg-accent/90 disabled:opacity-50"
         >
           提问 →
         </button>

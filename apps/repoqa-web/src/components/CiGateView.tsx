@@ -445,7 +445,7 @@ export function CiGateView({ repo, dashboard, client, onNavigate }: CiGateViewPr
                 onClick={handleRun}
                 disabled={!canRun}
                 title={repoNotReady ? notReadyHint : undefined}
-                className="h-8 shrink-0 rounded-md bg-accent px-4 text-xs font-medium text-white hover:bg-accent/90 disabled:opacity-50"
+                className="h-8 shrink-0 rounded-md bg-accent px-4 text-xs font-medium text-on-accent hover:bg-accent/90 disabled:opacity-50"
               >
                 {running ? '执行中…' : '运行并记录'}
               </button>

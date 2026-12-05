@@ -486,7 +486,7 @@ export function EvolutionView({ repo, session, onNavigate, client }: EvolutionVi
             data-testid="evolve-run"
             onClick={() => deliver()}
             disabled={running || !intent.trim()}
-            className="mt-2 rounded-md bg-accent px-4 py-1.5 text-xs font-medium text-white hover:bg-accent/90 disabled:opacity-50"
+            className="mt-2 rounded-md bg-accent px-4 py-1.5 text-xs font-medium text-on-accent hover:bg-accent/90 disabled:opacity-50"
           >
             {running ? '方案生成中…' : cards.length === 0 ? '开始生成方案' : '追加方案'}
           </button>

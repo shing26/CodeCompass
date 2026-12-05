@@ -205,7 +205,7 @@ export function ArchitectureDeltaView({ repo, client, onNavigate }: Architecture
               onClick={runDelta}
               disabled={loading || !base.trim() || !head.trim() || repoNotReady}
               title={repoNotReady ? notReadyHint : undefined}
-              className="h-8 shrink-0 self-end rounded-md bg-accent px-4 text-xs font-medium text-white hover:bg-accent/90 disabled:opacity-50"
+              className="h-8 shrink-0 self-end rounded-md bg-accent px-4 text-xs font-medium text-on-accent hover:bg-accent/90 disabled:opacity-50"
             >
               {loading ? '分析中…' : '运行差异分析'}
             </button>

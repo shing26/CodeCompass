@@ -125,7 +125,7 @@ function MessageBody(props: {
             <button
               className={`chat-cite mx-0.5 inline-flex h-4 w-4 items-center justify-center rounded-full align-super text-micro font-semibold ${
                 activeCite === Number(segment.value)
-                  ? 'chat-cite-active bg-accent text-white'
+                  ? 'chat-cite-active bg-accent text-on-accent'
                   : 'bg-accent/15 text-accent hover:bg-accent/30'
               }`}
               onClick={() => setActiveCite(activeCite === Number(segment.value) ? null : Number(segment.value))}
@@ -541,7 +541,7 @@ export function ChatView(props: {
     <div className="chat-view flex min-h-0 flex-1 overflow-hidden" data-testid="chat-view">
       {sideOpen && (
         <div
-          className="chat-side-backdrop fixed inset-0 z-30 bg-ink/30 md:hidden"
+          className="chat-side-backdrop fixed inset-0 z-30 bg-scrim/30 md:hidden"
           data-testid="chat-side-backdrop"
           onClick={() => setSideOpen(false)}
         />
@@ -736,7 +736,7 @@ export function ChatView(props: {
               </button>
             ) : (
               <button
-                className="chat-send shrink-0 rounded-lg bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent/90 disabled:opacity-50"
+                className="chat-send shrink-0 rounded-lg bg-accent px-4 py-2 text-sm font-medium text-on-accent hover:bg-accent/90 disabled:opacity-50"
                 data-testid="chat-send"
                 onClick={() => void send()}
                 disabled={!input.trim()}
