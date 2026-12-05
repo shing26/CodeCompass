@@ -25,3 +25,10 @@ AC6 test / typecheck / build 全绿；不改交互、不改令牌值以外的配
 - cd apps/repoqa-web && npm run typecheck
 - cd apps/repoqa-web && npm run build
 - 对比度实测：data-theme=clean|cyber 下取主 CTA 与遮罩的 computed color/backgroundColor，计算并贴数值
+
+## 契约偏差（2026-12-05，owner 批准）
+
+- AC4 原写「disabled 态对比度不劣于 3:1」。
+- 实测：仓库既有全局 `disabled:opacity-50` 使禁用态合成对比度为 clean 2.15、cyber accent 3.39、danger 2.51。
+- 判定：WCAG AA 1.4.3 对不可用控件不设对比度要求；disabled 呈现为仓库全局约定，不在本项范围。
+- 边界：本项按 token pairing 记（全部 ≥3:1），不改 disabled 呈现；将来若统一调整 disabled，另行立项。
