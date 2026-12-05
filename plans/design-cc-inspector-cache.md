@@ -77,20 +77,17 @@ Received: "text from repo A"
 
 即：base 以裸 `file` 命中缓存，直接返回 A 仓正文，第二次 `getFileRaw` 根本没发生。
 
-### 门禁（仓库根，Node v24.15.0 / npm 11.12.1）
+### 门禁（仓库根，Node v24.15.0 / npm 11.12.1，HEAD `dde9c15`）
 
 ```
-$ npm run install:all
-...
-$ npm run typecheck
-...
-$ npm run test:web
-...
-$ npm run build
-...
+$ npm run install:all      # exit 0
+$ npm run typecheck        # exit 0
+$ npm run test:web         # exit 0 — 43 test files / 494 tests passed
+$ npm run build            # exit 0
 ```
 
-（完整输出见 PR 描述。）
+四条命令均 exit 0；完整原样输出贴在 PR 描述里。跑完后 `git status --short` 为空
+（install 对三个 lockfile 的 version 字段同步已还原，不进入 diff）。
 
 ### diff 清单（`git diff --name-only 7b9df4b...HEAD`）
 ```
@@ -101,5 +98,7 @@ plans/design-cc-inspector-cache.md
 ```
 
 ### 交付
-- PR：待回填
-- 冻结 HEAD：待回填
+- PR：https://github.com/shing26/CodeCompass/pull/14
+- 代码+测试提交：`dde9c1586220901ca31bd4be9fbceb110bc91437`
+- 四条门禁在 `dde9c15` 上全绿（输出见 PR 描述）；其后的提交只回填本记录，不改代码。
+- 冻结 HEAD 以分支 `shing26/cc-inspector-cache` 顶端为准（回报用）。
