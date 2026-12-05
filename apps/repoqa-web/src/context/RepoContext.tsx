@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { Dispatch, ReactNode, SetStateAction } from 'react';
 import { useRepoCatalog } from '../hooks/useRepoCatalog';
+import { invalidateInspectorCache } from '../hooks/useInspector';
 import { useSymbols } from '../hooks/useSymbols';
 import { useTours } from '../hooks/useTours';
 import { useDashboard } from '../hooks/useDashboard';
@@ -459,6 +460,9 @@ export function RepoProvider({ client, children }: { client: RepoQAClient; child
     clearError();
     try {
       await client.reindexRepo(repo.id);
+      // The rebuilt index may map files to different content; never serve
+      // pre-rebuild text for this repo.
+      invalidateInspectorCache(repo.id);
       setPendingReindex(null);
       await refresh();
       selectRepo(repo.id);
