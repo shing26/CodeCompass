@@ -58,6 +58,11 @@ interface ChatEntry {
   planCards?: ChatPlanCard[];
   streaming?: boolean;
   regenerating?: boolean;
+  /** design-c2 — 本轮发送失败；失败块挂在这个 assistant 条目上，不再只靠顶部红条。 */
+  failed?: boolean;
+  failureMessage?: string;
+  /** 失败轮次的原始问题：用于一键回填与原地重试。 */
+  question?: string;
 }
 
 interface ChatSessionInfo {
@@ -434,20 +439,21 @@ export function ChatView(props: {
     }
   }, [chatClient, repoId, refreshSessions]);
 
-  const send = useCallback(
-    async (raw?: string) => {
-      const message = (raw ?? input).trim();
+  /**
+   * design-c2 — 一轮发送的公共路径：首次发送与失败重试共用。
+   * retryKey 存在时复用原 assistant 条目，不新增 user 气泡（AC3）。
+   */
+  const runTurn = useCallback(
+    async (rawMessage: string, retryKey?: string) => {
+      const message = rawMessage.trim();
       if (!message || busy) return;
       let session = activeSession;
       // 声明在 try 外：catch 里要用 controller.signal 判定「用户主动停止」
       // 与「真的失败」——这是 R5-05 的核心分支，不能被块作用域挡住。
       const controller = new AbortController();
+      const userKey = `u-${Date.now()}`;
+      const streamKey = retryKey ?? `a-${Date.now()}`;
       try {
-        if (!session) {
-          session = await chatClient.createSession(repoId);
-          refreshSessions();
-          setActiveSession(session);
-        }
         setError(null);
         setBusy(true);
         setStopped(false);
@@ -458,13 +464,40 @@ export function ChatView(props: {
         startedAtRef.current = Date.now();
         sawTokenRef.current = false;
         abortRef.current = controller;
-        setInput('');
-        const streamKey = `a-${Date.now()}`;
-        setEntries((prev) => [
-          ...prev,
-          { key: `u-${Date.now()}`, role: 'user', content: message },
-          { key: streamKey, role: 'assistant', content: '', streaming: true }
-        ]);
+
+        if (retryKey) {
+          // AC3：同一条目替换；保留 question/failed，流式中先隐藏失败块，
+          // 再次失败或等待授权时还能落回原失败态。
+          setInput((prev) => (prev.trim() === message ? '' : prev));
+          setEntries((prev) =>
+            prev.map((e) =>
+              e.key === retryKey
+                ? {
+                    ...e,
+                    content: '',
+                    citations: undefined,
+                    planCards: undefined,
+                    streaming: true,
+                    regenerating: false
+                  }
+                : e
+            )
+          );
+        } else {
+          setInput('');
+          setEntries((prev) => [
+            ...prev,
+            { key: userKey, role: 'user', content: message, question: message },
+            { key: streamKey, role: 'assistant', content: '', streaming: true, question: message }
+          ]);
+        }
+
+        if (!session) {
+          session = await chatClient.createSession(repoId);
+          refreshSessions();
+          setActiveSession(session);
+        }
+
         const done = await onSend(message, {
           onDelta: (text) => {
             if (!sawTokenRef.current) {
@@ -483,13 +516,21 @@ export function ChatView(props: {
           onPlan: (cards: ChatPlanCard[]) =>
             setEntries((prev) => prev.map((e) => (e.key === streamKey ? { ...e, planCards: cards } : e)))
         }, session.id, controller.signal);
+
         if (!done) {
-          // consent 待确认（chatGuardSend 未执行）——撤回本地占位，恢复草稿
-          setEntries((prev) => prev.filter((e) => e.key !== streamKey && e.content !== message));
-          setInput(message);
+          // consent 待确认（chatGuardSend 未执行）——撤回本轮占位，恢复草稿。
+          if (retryKey) {
+            setEntries((prev) =>
+              prev.map((e) => (e.key === retryKey ? { ...e, streaming: false, regenerating: false } : e))
+            );
+            setInput((prev) => prev || message);
+          } else {
+            setEntries((prev) => prev.filter((e) => e.key !== streamKey && e.key !== userKey));
+            setInput(message);
+          }
           return;
         }
-        // 服务端净化后的最终答案回写屏幕（QA-01）
+        // 服务端净化后的最终答案回写屏幕（QA-01）；失败标记同时清除（AC3）。
         setEntries((prev) =>
           prev.map((e) =>
             e.key === streamKey
@@ -499,28 +540,49 @@ export function ChatView(props: {
                   citations: done.citations,
                   planCards: done.planCards,
                   streaming: false,
-                  regenerating: false
+                  regenerating: false,
+                  failed: false,
+                  failureMessage: undefined
                 }
               : e
           ),
         );
       } catch (e) {
         // 用户主动停止不是错误：保留已收到的部分内容、如实标注「已停止」，
-        // 不弹错误条（R5-05）。判定用 controller.aborted 而非错误名——不同
-        // 运行时对 fetch 抛出的 AbortError 形态不一致（有的包成 TypeError）。
+        // 不弹错误条、不落失败标记（R5-05 / AC5）。判定用 controller.aborted
+        // 而非错误名——不同运行时对 fetch 抛出的 AbortError 形态不一致。
         if (controller.signal.aborted) {
           setStopped(true);
+          setEntries((prev) =>
+            prev
+              .map((entry) =>
+                entry.key === streamKey
+                  ? { ...entry, streaming: false, regenerating: false, failed: false, failureMessage: undefined }
+                  : { ...entry, streaming: false, regenerating: false }
+              )
+              .filter((entry) => !(entry.role === 'assistant' && entry.content === '' && !entry.planCards?.length))
+          );
         } else {
-          setError(describeError(e));
+          const failureMessage = describeError(e);
+          setError(failureMessage);
+          // AC1：composer 为空时把原文放回；用户已重新输入则绝不覆盖。
+          setInput((prev) => prev || message);
+          // AC2：失败落到本轮 assistant 条目上，并保留原文供回填/重试。
+          setEntries((prev) =>
+            prev.map((entry) =>
+              entry.key === streamKey
+                ? {
+                    ...entry,
+                    streaming: false,
+                    regenerating: false,
+                    failed: true,
+                    failureMessage,
+                    question: entry.question ?? message
+                  }
+                : entry
+            )
+          );
         }
-        // v1.2.x（R4-15）— 出错时撤掉零输出的流式占位：402 等「一个 token
-        // 都没回来就失败」的路径下，finally 只停流态会留下一个空白
-        // assistant 气泡悬浮在消息流里（Round4 实测多次出现）。
-        setEntries((prev) =>
-          prev
-            .map((e) => ({ ...e, streaming: false, regenerating: false }))
-            .filter((e) => !(e.role === 'assistant' && e.content === '' && !e.planCards?.length))
-        );
       } finally {
         setEntries((prev) => prev.map((e) => ({ ...e, streaming: false, regenerating: false })));
         setBusy(false);
@@ -529,8 +591,30 @@ export function ChatView(props: {
         abortRef.current = null;
       }
     },
-    [input, activeSession, busy, chatClient, repoId, refreshSessions, onSend]
+    [activeSession, busy, chatClient, onSend, refreshSessions, repoId]
   );
+
+  const send = useCallback(
+    async (raw?: string) => {
+      await runTurn(raw ?? input);
+    },
+    [input, runTurn]
+  );
+
+  /** AC3：重试失败轮次——复用原 assistant 条目，不重复插入 user 气泡。 */
+  const retryEntry = useCallback(
+    (entry: ChatEntry) => {
+      if (!entry.question) return;
+      void runTurn(entry.question, entry.key);
+    },
+    [runTurn]
+  );
+
+  /** AC1：一键回填；composer 已有新输入时保持用户内容不被覆盖。 */
+  const refill = useCallback((question: string) => {
+    setInput((prev) => prev || question);
+    taRef.current?.focus();
+  }, []);
 
   // Issue 23 场景承接（chat-merge Q1）：排障对话由 chat 承接，composer 即入口。
   // v0.27-UI ticket 01：骨架样式补全——这些 chat-* 类名自 chat-merge 起只存在于
@@ -670,6 +754,41 @@ export function ChatView(props: {
                     streaming={entry.streaming}
                     onNavigate={onNavigate}
                   />
+                  {entry.failed && !entry.streaming && (
+                    <div
+                      role="alert"
+                      data-testid="chat-turn-error"
+                      className="mt-2 flex flex-col gap-1.5 rounded-md border border-danger/40 bg-danger/10 px-2 py-1.5 text-xs text-danger"
+                    >
+                      <div className="font-semibold">本轮回答失败</div>
+                      {entry.failureMessage && (
+                        <div className="break-words">{entry.failureMessage}</div>
+                      )}
+                      {entry.question && (
+                        <div className="flex flex-wrap items-center gap-2 text-muted">
+                          <span className="min-w-0 break-words">原文：{entry.question}</span>
+                          <button
+                            type="button"
+                            data-testid="chat-refill"
+                            className="shrink-0 rounded border border-line px-2 py-0.5 text-xs text-accent hover:border-accent"
+                            onClick={() => refill(entry.question!)}
+                            title="把原问题放回输入框；不会覆盖已输入的新内容"
+                          >
+                            回填原文
+                          </button>
+                        </div>
+                      )}
+                      <button
+                        type="button"
+                        data-testid="chat-retry"
+                        className="self-start rounded border border-danger/40 px-2 py-0.5 text-xs font-medium text-danger hover:bg-danger/10 disabled:opacity-50"
+                        onClick={() => retryEntry(entry)}
+                        disabled={busy}
+                      >
+                        重试本轮
+                      </button>
+                    </div>
+                  )}
                 </>
               ) : (
                 <div className="chat-user-text whitespace-pre-wrap">{entry.content}</div>
@@ -718,9 +837,8 @@ export function ChatView(props: {
                   void send();
                 }
               }}
-              placeholder={busy ? '思考中…' : '问点什么…（Enter 发送，Shift+Enter 换行）'}
-              disabled={busy}
-              className="min-h-8 max-h-32 flex-1 resize-none rounded-lg border border-line bg-surface px-3 py-2 text-sm text-ink outline-none focus:border-accent disabled:opacity-60"
+              placeholder={busy ? '回答中…（可继续输入，结束后再发送）' : '问点什么…（Enter 发送，Shift+Enter 换行）'}
+              className="min-h-8 max-h-32 flex-1 resize-none rounded-lg border border-line bg-surface px-3 py-2 text-sm text-ink outline-none focus:border-accent"
             />
             {busy ? (
               /* R5-05：busy 时发送键换成停止键。此前整轮只有三个点、无出口——
