@@ -198,6 +198,7 @@ function RiskCard({ result }: { result: ModuleEvolutionResult }) {
 /** Status marker of one artifact card in the stream timeline. */
 function CardStatusMark({ card }: { card: EvolutionCard }) {
   if (card.status === 'streaming') return <span data-testid="evolve-card-live" className="text-accent">◌</span>;
+  if (card.status === 'cancelled') return <span data-testid="evolve-card-cancelled" className="text-muted">⏹</span>;
   if (card.status === 'error') return <span data-testid="evolve-card-failed" className="text-warning">⚠</span>;
   return <span data-testid="evolve-card-done" className="text-success">✓</span>;
 }
@@ -208,6 +209,8 @@ function StreamCard({
   expanded,
   onToggle,
   onResubmit,
+  onRetry,
+  retrying,
   onNavigate
 }: {
   card: EvolutionCard;
@@ -215,33 +218,54 @@ function StreamCard({
   onToggle: () => void;
   /** Re-deliver this card's intent with an alternative target (Correction Pill). */
   onResubmit: (target: string) => void;
+  /** C7 / AC2 — re-deliver this failed/cancelled card's intent and input. */
+  onRetry: () => void;
+  /** A delivery is already in flight; retrying must not stack another one. */
+  retrying: boolean;
   onNavigate?: (file: string, line: number) => void;
 }) {
+  // C7 — a stopped run and a failed run are the two recoverable terminal
+  // states; both re-submit the same intent (a cancelled card never reached a
+  // completed artifact, so retry is the only way back to a plan).
+  const retryable = card.status === 'error' || card.status === 'cancelled';
   return (
     <article data-testid={card.id} className="rounded-md border border-line bg-surface">
-      <button
-        type="button"
-        data-testid="evolve-card-toggle"
-        onClick={onToggle}
-        className="flex w-full items-center gap-2 px-3 py-2 text-left"
-      >
-        <CardStatusMark card={card} />
-        <span className="min-w-0 flex-1 truncate text-xs text-ink">{card.intent}</span>
-        {/* v1.2.x（V12-3）— 降级产物标注提到折叠态卡头：parsedBy=fallback 的卡
-            是引擎规则解析（LLM 不可用时的降级），用户不必展开就能识别产物性质。
-            echo 详情区的完整解析说明保留。 */}
-        {card.echo?.parsedBy === 'fallback' && (
-          <Badge data-testid="evolve-fallback-badge" tone="warning">
-            LLM 不可用 · 引擎规则解析
-          </Badge>
+      <div className="flex items-center">
+        <button
+          type="button"
+          data-testid="evolve-card-toggle"
+          onClick={onToggle}
+          className="flex min-w-0 flex-1 items-center gap-2 px-3 py-2 text-left"
+        >
+          <CardStatusMark card={card} />
+          <span className="min-w-0 flex-1 truncate text-xs text-ink">{card.intent}</span>
+          {/* v1.2.x（V12-3）— 降级产物标注提到折叠态卡头：parsedBy=fallback 的卡
+              是引擎规则解析（LLM 不可用时的降级），用户不必展开就能识别产物性质。
+              echo 详情区的完整解析说明保留。 */}
+          {card.echo?.parsedBy === 'fallback' && (
+            <Badge data-testid="evolve-fallback-badge" tone="warning">
+              LLM 不可用 · 引擎规则解析
+            </Badge>
+          )}
+          {card.echo?.resolvedTarget && (
+            <span className="shrink-0 rounded bg-accent/10 px-1.5 py-0.5 text-micro font-semibold text-accent">
+              🎯 {card.echo.resolvedTarget}
+            </span>
+          )}
+          <span className="shrink-0 text-micro text-muted">{expanded ? '收起 ▲' : '展开 ▼'}</span>
+        </button>
+        {retryable && (
+          <button
+            type="button"
+            data-testid="evolve-retry"
+            onClick={onRetry}
+            disabled={retrying}
+            className="mr-3 shrink-0 rounded border border-line bg-surface px-2 py-0.5 text-xs text-muted hover:border-accent hover:text-accent disabled:opacity-50"
+          >
+            {card.status === 'cancelled' ? '重新生成' : '重试'}
+          </button>
         )}
-        {card.echo?.resolvedTarget && (
-          <span className="shrink-0 rounded bg-accent/10 px-1.5 py-0.5 text-micro font-semibold text-accent">
-            🎯 {card.echo.resolvedTarget}
-          </span>
-        )}
-        <span className="shrink-0 text-micro text-muted">{expanded ? '收起 ▲' : '展开 ▼'}</span>
-      </button>
+      </div>
 
       {expanded && (
         <div className="space-y-3 border-t border-line p-3">
@@ -385,6 +409,9 @@ function StreamCard({
           )}
 
           {card.error && <p className="text-xs text-danger">{card.error}</p>}
+          {card.status === 'cancelled' && (
+            <p className="text-xs text-muted">已停止生成，本次方案未完成。</p>
+          )}
         </div>
       )}
     </article>
@@ -417,7 +444,7 @@ export function EvolutionView({ repo, session, onNavigate, client }: EvolutionVi
   // Explicit expand/collapse overrides; untracked cards default to
   // "latest open, history collapsed" so the newest answer reads first.
   const [openOverrides, setOpenOverrides] = useState<Record<string, boolean>>({});
-  const { cards: allCards, running, submit } = session;
+  const { cards: allCards, running, submit, cancel } = session;
   // v1.4.x — the evolution workbench renders evolve cards only. Legacy incident
   // rows can still arrive from the server card stream (hydrate); the Web-side
   // incident composer was removed, so there is no view that would render them.
@@ -428,6 +455,21 @@ export function EvolutionView({ repo, session, onNavigate, client }: EvolutionVi
     submit(intent.trim(), target);
     setIntent('');
   };
+
+  /**
+   * C7 / AC2 — retry re-delivers the same intent (and the pinned target, when
+   * the card had one). The hook's run guard makes a second in-flight submit a
+   * no-op even if the disabled state has not rendered yet.
+   */
+  const retry = (card: EvolutionCard) => {
+    if (running) return;
+    submit(card.intent, card.target);
+  };
+
+  // C7 / AC3 — leaving the evolution view (tab switch / route change) stops
+  // the in-flight delivery. The card stays in its (repoId, commit) bucket as
+  // `cancelled`, so coming back never shows a phantom running/complete run.
+  useEffect(() => () => cancel(), [cancel]);
 
   if (!repo) {
     return (
@@ -481,15 +523,29 @@ export function EvolutionView({ repo, session, onNavigate, client }: EvolutionVi
               }
             />
           </label>
-          <button
-            type="button"
-            data-testid="evolve-run"
-            onClick={() => deliver()}
-            disabled={running || !intent.trim()}
-            className="mt-2 rounded-md bg-accent px-4 py-1.5 text-xs font-medium text-on-accent hover:bg-accent/90 disabled:opacity-50"
-          >
-            {running ? '方案生成中…' : cards.length === 0 ? '开始生成方案' : '追加方案'}
-          </button>
+          <div className="mt-2 flex items-center gap-2">
+            <button
+              type="button"
+              data-testid="evolve-run"
+              onClick={() => deliver()}
+              disabled={running || !intent.trim()}
+              className="rounded-md bg-accent px-4 py-1.5 text-xs font-medium text-on-accent hover:bg-accent/90 disabled:opacity-50"
+            >
+              {running ? '方案生成中…' : cards.length === 0 ? '开始生成方案' : '追加方案'}
+            </button>
+            {/* C7 / AC1 — an in-flight run must be stoppable without waiting
+                for the pipeline; stopping never fabricates a completed card. */}
+            {running && (
+              <button
+                type="button"
+                data-testid="evolve-cancel"
+                onClick={() => cancel()}
+                className="rounded-md border border-line bg-surface px-3 py-1.5 text-xs text-muted hover:border-warning hover:text-warning"
+              >
+                停止
+              </button>
+            )}
+          </div>
         </section>
 
         {/* Append-only plan stream — history collapsed, latest open. */}
@@ -503,6 +559,8 @@ export function EvolutionView({ repo, session, onNavigate, client }: EvolutionVi
               expanded={expanded}
               onToggle={() => setOpenOverrides((prev) => ({ ...prev, [card.id]: !expanded }))}
               onResubmit={(target) => submit(card.intent, target)}
+              onRetry={() => retry(card)}
+              retrying={running}
               onNavigate={onNavigate}
             />
           );

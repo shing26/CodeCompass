@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { EvolutionView } from './EvolutionView';
 import { useEvolutionSession } from '../hooks/useEvolutionSession';
@@ -171,7 +171,7 @@ function scriptedStream(frames: EvolveEvent[], auto = true): EvolveStreamLike & 
       for (const frame of frames) onFrame?.(frame);
       onDone?.();
     },
-    close: () => undefined,
+    close: vi.fn(),
     fire: () => {
       fired = true;
       for (const frame of frames) onFrame?.(frame);
@@ -612,5 +612,157 @@ describe('EvolutionView (Issue 24 / Ticket 24.5 — artifact stream)', () => {
     });
     // The done payload carries cardId '77' — the article testid adopts it.
     expect(screen.getByTestId('77')).toBeInTheDocument();
+  });
+
+  // -------------------------------------------------------------------------
+  // C7 — cancel a running evolution / retry a terminal one.
+  // -------------------------------------------------------------------------
+
+  it('stops a running delivery: cancelled card, no completed artifact, stream closed, then resubmits (AC1)', async () => {
+    const user = userEvent.setup();
+    const held = scriptedStream(echoFrames, false);
+    const next = scriptedStream(echoFrames);
+    const client = makeClient([held, next]);
+    render(<SessionHost client={client} repo={repo} />);
+
+    await user.type(screen.getByTestId('evolve-intent'), '给订单模块加 Excel 导出');
+    await user.click(screen.getByTestId('evolve-run'));
+    expect(screen.getByTestId('evolve-card-live')).toBeInTheDocument();
+    expect(screen.getByTestId('evolve-cancel')).toBeInTheDocument();
+
+    await user.click(screen.getByTestId('evolve-cancel'));
+
+    // The wait state ends immediately and the card is cancelled — never done.
+    expect(screen.queryByTestId('evolve-card-live')).not.toBeInTheDocument();
+    expect(screen.getByTestId('evolve-card-cancelled')).toBeInTheDocument();
+    expect(screen.queryByTestId('evolve-card-done')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('evolve-placement')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('evolve-cancel')).not.toBeInTheDocument();
+    expect(held.close).toHaveBeenCalled();
+
+    // Frames already queued before the abort must not resurrect the card.
+    act(() => held.fire());
+    expect(screen.queryByTestId('evolve-card-done')).not.toBeInTheDocument();
+    expect(screen.getByTestId('evolve-card-cancelled')).toBeInTheDocument();
+
+    // The session is free again: a fresh delivery goes out normally.
+    await user.type(screen.getByTestId('evolve-intent'), '换一个意图再来');
+    expect(screen.getByTestId('evolve-run')).toBeEnabled();
+    await user.click(screen.getByTestId('evolve-run'));
+    expect(client.evolveStream).toHaveBeenCalledTimes(2);
+    await waitFor(() => expect(screen.getByTestId('evolve-card-done')).toBeInTheDocument());
+  });
+
+  it('retries a failed card exactly once with the same intent and target, and cannot stack in flight (AC2)', async () => {
+    const user = userEvent.setup();
+    const failing = scriptedStream([{ type: 'error', payload: { error: '管道失败' } }]);
+    const heldRetry = scriptedStream(echoFrames, false);
+    const client = makeClient([failing, heldRetry]);
+    render(<SessionHost client={client} repo={repo} />);
+
+    await user.type(screen.getByTestId('evolve-intent'), '给订单模块加 Excel 导出');
+    await user.click(screen.getByTestId('evolve-run'));
+
+    const retryButton = await waitFor(() => screen.getByTestId('evolve-retry'));
+    expect(retryButton).toBeEnabled();
+    await user.click(retryButton);
+
+    // Exactly one re-submit, same intent (and target when the card had one).
+    expect(client.evolveStream).toHaveBeenCalledTimes(2);
+    expect(client.evolveStream).toHaveBeenLastCalledWith(
+      'repo-1',
+      '给订单模块加 Excel 导出',
+      undefined
+    );
+
+    // In flight: the retry control is disabled and a click adds no delivery.
+    expect(screen.getByTestId('evolve-card-live')).toBeInTheDocument();
+    const retryWhileRunning = screen.getByTestId('evolve-retry');
+    expect(retryWhileRunning).toBeDisabled();
+    await user.click(retryWhileRunning);
+    expect(client.evolveStream).toHaveBeenCalledTimes(2);
+
+    act(() => heldRetry.fire());
+    await waitFor(() => expect(screen.getByTestId('evolve-card-done')).toBeInTheDocument());
+  });
+
+  it('retries with the pinned target of the failed card (AC2)', async () => {
+    const user = userEvent.setup();
+    // #1 succeeds (offers the Correction Pill), #2 re-delivers with a pinned
+    // target and fails, #3 is the retry of that failed delivery.
+    const client = makeClient([
+      scriptedStream(echoFrames),
+      scriptedStream([{ type: 'error', payload: { error: '目标未定位' } }]),
+      scriptedStream(echoFrames)
+    ]);
+    render(<SessionHost client={client} repo={repo} />);
+
+    await user.type(screen.getByTestId('evolve-intent'), '给订单模块加 Excel 导出');
+    await user.click(screen.getByTestId('evolve-run'));
+    await waitFor(() => expect(screen.getByTestId('evolve-card-done')).toBeInTheDocument());
+
+    // Correction-Pill switch pins ExportService; that delivery fails.
+    await user.click(screen.getByTestId('evolve-alt-ExportService'));
+    await waitFor(() => expect(client.evolveStream).toHaveBeenCalledTimes(2));
+    expect(client.evolveStream).toHaveBeenLastCalledWith(
+      'repo-1',
+      '给订单模块加 Excel 导出',
+      'ExportService'
+    );
+
+    await user.click(await waitFor(() => screen.getByTestId('evolve-retry')));
+    expect(client.evolveStream).toHaveBeenCalledTimes(3);
+    // Retry reuses the failed card's pinned target, not a bare intent.
+    expect(client.evolveStream).toHaveBeenLastCalledWith(
+      'repo-1',
+      '给订单模块加 Excel 导出',
+      'ExportService'
+    );
+  });
+
+  it('cancelling a run in one bucket leaves other (repoId, commit) buckets untouched (AC3)', async () => {
+    const user = userEvent.setup();
+    const heldA = scriptedStream(echoFrames, false);
+    const heldB = scriptedStream(echoFrames, false);
+    const client = makeClient([heldA, heldB]);
+    const { rerender } = render(<SessionHost client={client} repo={repo} />);
+
+    // A delivery is running in repo-1's bucket.
+    await user.type(screen.getByTestId('evolve-intent'), '仓库一意图');
+    await user.click(screen.getByTestId('evolve-run'));
+    expect(screen.getByTestId('evolve-card-live')).toBeInTheDocument();
+
+    // Switching buckets interrupts repo-1's run (existing semantics) …
+    rerender(<SessionHost client={client} repo={repoB} />);
+    expect(screen.queryByTestId('evolve-card-live')).not.toBeInTheDocument();
+
+    // … and a run in repo-2 is then cancelled on its own.
+    await user.type(screen.getByTestId('evolve-intent'), '仓库二意图');
+    await user.click(screen.getByTestId('evolve-run'));
+    await user.click(screen.getByTestId('evolve-cancel'));
+    expect(screen.getByTestId('evolve-card-cancelled')).toBeInTheDocument();
+
+    // repo-1's bucket keeps its interrupted error card — not a cancelled one.
+    rerender(<SessionHost client={client} repo={repo} />);
+    expect(screen.getByTestId('evolve-card-failed')).toBeInTheDocument();
+    expect(screen.queryByTestId('evolve-card-cancelled')).not.toBeInTheDocument();
+
+    // repo-2's cancellation stays local to its own bucket.
+    rerender(<SessionHost client={client} repo={repoB} />);
+    expect(screen.getByTestId('evolve-card-cancelled')).toBeInTheDocument();
+  });
+
+  it('leaving the evolution view stops the in-flight delivery (AC3)', async () => {
+    const user = userEvent.setup();
+    const held = scriptedStream(echoFrames, false);
+    const client = makeClient([held]);
+    const { unmount } = render(<SessionHost client={client} repo={repo} />);
+
+    await user.type(screen.getByTestId('evolve-intent'), '离开前正在跑');
+    await user.click(screen.getByTestId('evolve-run'));
+    expect(screen.getByTestId('evolve-card-live')).toBeInTheDocument();
+
+    unmount();
+    expect(held.close).toHaveBeenCalled();
   });
 });
