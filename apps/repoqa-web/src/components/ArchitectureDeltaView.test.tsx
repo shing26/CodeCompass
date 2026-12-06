@@ -202,3 +202,151 @@ describe('ArchitectureDeltaView (v0.6.0)', () => {
     expect(getArchitectureDelta).not.toHaveBeenCalled();
   });
 });
+
+describe('ArchitectureDeltaView — 结果列表跳转 (C8)', () => {
+  // 断边两端用不同 file/line，才能证明 from / to 各自路由到自己的目标。
+  const navigableDelta: ArchitectureDeltaReport = {
+    ...delta,
+    brokenEdges: [
+      {
+        from: { file: 'src/api/client.ts', method: 'loadOrders', line: 3 },
+        to: { file: 'src/api/orders.ts', method: 'fetchOrders', line: 12 }
+      }
+    ]
+  };
+
+  async function runDelta(
+    report: ArchitectureDeltaReport,
+    onNavigate?: (file: string, line: number) => void
+  ) {
+    const user = userEvent.setup();
+    const getArchitectureDelta = vi.fn().mockResolvedValue(report);
+    render(
+      <ArchitectureDeltaView
+        repo={readyRepo}
+        client={{ getArchitectureDelta }}
+        onNavigate={onNavigate}
+      />
+    );
+    await user.click(screen.getByTestId('delta-run'));
+    await waitFor(() => expect(screen.getByTestId('delta-added')).toBeInTheDocument());
+    return user;
+  }
+
+  it('navigates to the added route file and line on click (AC1)', async () => {
+    const onNavigate = vi.fn();
+    const user = await runDelta(navigableDelta, onNavigate);
+    await user.click(screen.getByTestId('delta-added-route'));
+    expect(onNavigate).toHaveBeenCalledWith('src/api/reports.ts', 4);
+  });
+
+  it('navigates to the removed route file and line on click (AC1)', async () => {
+    const onNavigate = vi.fn();
+    const user = await runDelta(navigableDelta, onNavigate);
+    await user.click(screen.getByTestId('delta-removed-route'));
+    expect(onNavigate).toHaveBeenCalledWith('src/app.py', 3);
+  });
+
+  it('gives a broken edge two distinguishable navigable ends (AC1)', async () => {
+    const onNavigate = vi.fn();
+    const user = await runDelta(navigableDelta, onNavigate);
+    expect(screen.getByText('调用方')).toBeInTheDocument();
+    expect(screen.getByText('被调用方')).toBeInTheDocument();
+
+    const from = screen.getByTestId('delta-edge-from');
+    const to = screen.getByTestId('delta-edge-to');
+    expect(from).toHaveTextContent('loadOrders');
+    expect(to).toHaveTextContent('fetchOrders');
+
+    await user.click(from);
+    expect(onNavigate).toHaveBeenLastCalledWith('src/api/client.ts', 3);
+    await user.click(to);
+    expect(onNavigate).toHaveBeenLastCalledWith('src/api/orders.ts', 12);
+  });
+
+  it('navigates an impacted API through routeSymbol.file/lineStart (AC1)', async () => {
+    const onNavigate = vi.fn();
+    const user = await runDelta(navigableDelta, onNavigate);
+    await user.click(screen.getByTestId('delta-impact-route'));
+    expect(onNavigate).toHaveBeenCalledWith(
+      'src/main/java/com/demo/OrdersController.java',
+      5
+    );
+  });
+
+  it('renders entries as native buttons activatable from the keyboard (AC2)', async () => {
+    const onNavigate = vi.fn();
+    const user = await runDelta(navigableDelta, onNavigate);
+
+    const entry = screen.getByTestId('delta-added-route');
+    expect(entry.tagName).toBe('BUTTON');
+    entry.focus();
+    expect(entry).toHaveFocus();
+
+    await user.keyboard('{Enter}');
+    expect(onNavigate).toHaveBeenCalledWith('src/api/reports.ts', 4);
+
+    onNavigate.mockClear();
+    await user.keyboard(' ');
+    expect(onNavigate).toHaveBeenCalledWith('src/api/reports.ts', 4);
+  });
+
+  it('degrades entries with empty file or invalid line to plain text (AC3)', async () => {
+    const onNavigate = vi.fn();
+    const degraded: ArchitectureDeltaReport = {
+      ...navigableDelta,
+      addedRoutes: [
+        { name: 'GET /api/no-file', file: '', lineStart: 7, lineEnd: 7, kind: 'route' }
+      ],
+      removedRoutes: [
+        {
+          name: 'GET /api/no-line',
+          file: 'src/api/legacy.ts',
+          lineStart: 0,
+          lineEnd: 0,
+          kind: 'route'
+        }
+      ],
+      brokenEdges: [
+        {
+          from: { file: 'src/api/client.ts', method: 'caller', line: Number.NaN },
+          to: { file: '', method: 'callee', line: 5 }
+        }
+      ],
+      impactedApis: [
+        {
+          routeSymbol: {
+            name: 'missingFile',
+            file: '   ',
+            lineStart: 5,
+            lineEnd: 5,
+            kind: 'route'
+          },
+          affectedBySymbols: ['findAll'],
+          riskLevel: 'LOW'
+        }
+      ]
+    };
+
+    const user = await runDelta(degraded, onNavigate);
+
+    expect(screen.queryByTestId('delta-added-route')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('delta-removed-route')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('delta-edge-from')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('delta-edge-to')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('delta-impact-route')).not.toBeInTheDocument();
+
+    const plainText = screen.getByText('GET /api/no-file @ :7');
+    expect(plainText.tagName).toBe('SPAN');
+    await user.click(plainText);
+    expect(onNavigate).not.toHaveBeenCalled();
+  });
+
+  it('keeps entries as plain text when no onNavigate handler is wired (AC3)', async () => {
+    await runDelta(navigableDelta);
+    expect(screen.queryByTestId('delta-added-route')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('delta-impact-route')).not.toBeInTheDocument();
+    // 既有文本渲染保持不变。
+    expect(screen.getAllByText(/\/api\/reports/).length).toBeGreaterThan(0);
+  });
+});

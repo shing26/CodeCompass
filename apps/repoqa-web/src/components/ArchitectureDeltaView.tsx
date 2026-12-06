@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import type { ReactNode } from 'react';
 import type { RepoQAClient } from '../client/RepoQAClient';
 import { MermaidDiagram } from './MermaidDiagram';
 import { ScenarioGuide } from './ScenarioGuide';
@@ -20,6 +21,54 @@ interface ArchitectureDeltaViewProps {
 function routeLabel(symbol: ArchitectureDeltaSymbol): string {
   const parent = symbol.parentType ? `${symbol.parentType}.` : '';
   return `${parent}${symbol.name}${symbol.displayPath ? ` ${symbol.displayPath}` : ''} @ ${symbol.file}:${symbol.lineStart}`;
+}
+
+interface DeltaNavTarget {
+  file: string;
+  line: number;
+}
+
+/**
+ * C8 — 结果条目能否跳转：file 必须是非空字符串、line 必须是正整数。缺失或
+ * 非法的目标降级为纯文本，绝不把空路径 / NaN / 0 行送进 Inspector。
+ */
+function navigationTarget(file: unknown, line: unknown): DeltaNavTarget | null {
+  if (typeof file !== 'string' || file.trim() === '') return null;
+  if (typeof line !== 'number' || !Number.isInteger(line) || line < 1) return null;
+  return { file, line };
+}
+
+const NAV_ENTRY_CLASS =
+  'min-w-0 rounded text-left underline-offset-2 hover:text-accent hover:underline focus-visible:text-accent focus-visible:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent';
+
+/**
+ * C8 — 差异结果条目：目标有效且视图已接 onNavigate 时渲染原生 button
+ * （Tab 可达、Enter/Space 原生触发、有 hover/focus 视觉指示）；否则保持
+ * 与旧版一致的纯文本，不制造点了没反应的假交互。
+ */
+function DeltaNavEntry({
+  target,
+  onNavigate,
+  testId,
+  children
+}: {
+  target: DeltaNavTarget | null;
+  onNavigate?: (file: string, line: number) => void;
+  testId: string;
+  children: ReactNode;
+}) {
+  if (!target || !onNavigate) return <span>{children}</span>;
+  return (
+    <button
+      type="button"
+      data-testid={testId}
+      title={`${target.file}:${target.line}`}
+      onClick={() => onNavigate(target.file, target.line)}
+      className={NAV_ENTRY_CLASS}
+    >
+      {children}
+    </button>
+  );
 }
 
 async function copyText(text: string): Promise<void> {
@@ -294,7 +343,13 @@ export function ArchitectureDeltaView({ repo, client, onNavigate }: Architecture
                   {delta.addedRoutes.map((route) => (
                     <li key={`${route.file}:${route.lineStart}:${route.name}`}>
                       <span className="mr-2 text-success">+</span>
-                      {routeLabel(route)}
+                      <DeltaNavEntry
+                        target={navigationTarget(route.file, route.lineStart)}
+                        onNavigate={onNavigate}
+                        testId="delta-added-route"
+                      >
+                        {routeLabel(route)}
+                      </DeltaNavEntry>
                     </li>
                   ))}
                 </ul>
@@ -310,7 +365,13 @@ export function ArchitectureDeltaView({ repo, client, onNavigate }: Architecture
                   {delta.removedRoutes.map((route) => (
                     <li key={`${route.file}:${route.lineStart}:${route.name}`}>
                       <span className="mr-2 text-danger">-</span>
-                      {routeLabel(route)}
+                      <DeltaNavEntry
+                        target={navigationTarget(route.file, route.lineStart)}
+                        onNavigate={onNavigate}
+                        testId="delta-removed-route"
+                      >
+                        {routeLabel(route)}
+                      </DeltaNavEntry>
                     </li>
                   ))}
                 </ul>
@@ -324,10 +385,25 @@ export function ArchitectureDeltaView({ repo, client, onNavigate }: Architecture
                 </h3>
                 <ul className="space-y-1 font-mono text-xs text-ink">
                   {delta.brokenEdges.map((edge, index) => (
-                    <li key={index}>
-                      <span className="mr-2 text-warning">~</span>
-                      {edge.from.file}:{edge.from.line} {edge.from.method} -&gt;{' '}
-                      {edge.to.file}:{edge.to.line} {edge.to.method}
+                    <li key={index} className="flex flex-wrap items-center gap-x-2">
+                      <span className="text-warning">~</span>
+                      <span className="text-muted">调用方</span>
+                      <DeltaNavEntry
+                        target={navigationTarget(edge.from.file, edge.from.line)}
+                        onNavigate={onNavigate}
+                        testId="delta-edge-from"
+                      >
+                        {edge.from.file}:{edge.from.line} {edge.from.method}
+                      </DeltaNavEntry>
+                      <span className="text-muted">→</span>
+                      <span className="text-muted">被调用方</span>
+                      <DeltaNavEntry
+                        target={navigationTarget(edge.to.file, edge.to.line)}
+                        onNavigate={onNavigate}
+                        testId="delta-edge-to"
+                      >
+                        {edge.to.file}:{edge.to.line} {edge.to.method}
+                      </DeltaNavEntry>
                     </li>
                   ))}
                 </ul>
@@ -348,7 +424,13 @@ export function ArchitectureDeltaView({ repo, client, onNavigate }: Architecture
                       <Badge tone={riskTone(api.riskLevel)} className="mr-2">
                         {statusLabel(api.riskLevel)}
                       </Badge>
-                      {routeLabel(api.routeSymbol)}
+                      <DeltaNavEntry
+                        target={navigationTarget(api.routeSymbol.file, api.routeSymbol.lineStart)}
+                        onNavigate={onNavigate}
+                        testId="delta-impact-route"
+                      >
+                        {routeLabel(api.routeSymbol)}
+                      </DeltaNavEntry>
                       <span className="ml-2 text-muted">
                         ({api.affectedBySymbols.join(', ')})
                       </span>
