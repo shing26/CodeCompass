@@ -116,13 +116,13 @@ FAIL src/components/EvolutionView.test.tsx > … > retries a failed card exactly
   `npx vitest run --pool=threads --maxWorkers=1 --minWorkers=1` →
   `Test Files 43 passed (43)`，`Tests 499 passed (499)`，`EXIT=0`（base 为 494，
   本轮 +5 条全部通过）。
-- `npm run build` → `packages/contracts`、`packages/bridge-adapters`、
-  `services/control-plane` 均构建成功；`apps/repoqa-web` 的 `tsc --noEmit` 通过。
-  `vite build` 在整包并发下两次被 Windows 系统资源错误打断
+- `npm run build` → `BUILD_EXIT=0`（`packages/contracts`、`packages/bridge-adapters`、
+  `services/control-plane` 与 `apps/repoqa-web` 全部通过；web `✓ built in 1m 7s`）。
+  过程备注：前两次整包构建被本机 Windows 系统资源错误打断
   （`realpath UNKNOWN` / `EBADF: bad file descriptor` / node `Segmentation fault`，
-  报错文件每次不同且均为 node_modules 内第三方文件）；单独执行
-  `npx vite build` → `✓ built in 1m 12s`，`WEBBUILD_EXIT=0`。构建无代码/类型错误，
-  权威结论以 CI runner 上的 `npm run build` 为准。
+  报错文件每次不同且均为 node_modules 内第三方文件）；期间单独执行
+  `npx vite build` 已 `✓ built in 1m 12s`，资源缓解后整包构建一次通过，
+  与代码/类型无关。
 
 环境备注：本机当前可用物理内存约 1 GB（并列多个 agent 的 vitest/npm 进程），
 系统 commit 逼近上限，导致默认并发的 vitest 与 rollup 偶发 `JavaScript heap out of
