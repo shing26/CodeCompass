@@ -147,6 +147,35 @@ describe('Canvas topology flow cards (Issue 31)', () => {
   });
 });
 
+/* B6-CC — 无 Top API 的仓库：这是与「链路解析完成但零锚点」不同的另一种
+ * 「零链路」原因，两种空态共用 flow-empty 测试锚点，但文案与判据不得混用。 */
+describe('Canvas no-Top-API empty state (B6-CC)', () => {
+  it('shows the deterministic no-Top-API empty state instead of a permanent skeleton', () => {
+    renderCanvas({ noTopApi: true });
+    expect(screen.queryByTestId('flow-skeleton')).not.toBeInTheDocument();
+    const empty = screen.getByTestId('flow-empty');
+    expect(empty).toHaveAttribute('data-empty-reason', 'no-top-api');
+    expect(empty).toHaveTextContent('Top API');
+    expect(empty).toHaveTextContent('手动发起追踪');
+    // 不得复用「已发起追踪后零锚点」的结论——那是发起之后的结果，不是本原因。
+    expect(empty).not.toHaveTextContent('没有解析到任何静态调用边');
+  });
+
+  it('does not borrow the no-Top-API copy once a trace resolved empty', () => {
+    renderCanvas({ noTopApi: true, traceEmpty: true });
+    const empty = screen.getByTestId('flow-empty');
+    expect(empty).toHaveAttribute('data-empty-reason', 'empty-trace');
+    expect(empty).toHaveTextContent('没有解析到任何静态调用边');
+    expect(empty).not.toHaveTextContent('Top API');
+  });
+
+  it('keeps the skeleton while neither empty cause applies', () => {
+    renderCanvas({ noTopApi: false, traceEmpty: false });
+    expect(screen.getByTestId('flow-skeleton')).toBeInTheDocument();
+    expect(screen.queryByTestId('flow-empty')).not.toBeInTheDocument();
+  });
+});
+
 describe('Canvas Top API focus flash (v0.7 issue 12)', () => {
   it('flashes the start flow card once when a trace lands', () => {
     renderCanvas({
