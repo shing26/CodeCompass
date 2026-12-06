@@ -36,7 +36,12 @@ export interface EvolutionCard {
   intent: string;
   /** Explicit target override (Correction-Pill re-submit), if any. */
   target?: string;
-  status: 'streaming' | 'done' | 'error';
+  /**
+   * C7 — a client-cancelled run. Distinct from `error`: the user stopped it,
+   * the server persisted nothing (no terminal event was consumed), and the
+   * card is offered a re-generate action instead of an error report.
+   */
+  status: 'streaming' | 'done' | 'error' | 'cancelled';
   stages: Record<string, 'running' | 'done'>;
   echo: EvolutionIntentEcho | null;
   result: ModuleEvolutionResult | null;
@@ -91,6 +96,13 @@ export interface UseEvolutionSessionResult {
   running: boolean;
   /** Deliver a new intent into the current stream (追问 = another delivery). */
   submit: (intent: string, target?: string) => void;
+  /**
+   * C7 — abort the in-flight delivery: close the SSE stream, leave the wait
+   * state immediately and mark that card `cancelled`. Nothing is persisted —
+   * the abort stops the server before it writes a terminal card — so a
+   * half-finished run is never replayed as completed. No-op when idle.
+   */
+  cancel: () => void;
 }
 
 /** v1.4.x — the evolve branch is the only live producer; the query-SSE union
@@ -191,7 +203,14 @@ export function useEvolutionSession(
   const keyRef = useRef('');
   const repoRef = useRef(repo);
   const streamRef = useRef<WorkbenchStream | null>(null);
-  const runningIdRef = useRef<string | null>(null);
+  /**
+   * C7 — the one in-flight delivery, compared by identity. Closing the SSE
+   * stream is not sufficient on its own: a frame already queued in the reader
+   * can still reach the listener after `close()`, so every handler re-checks
+   * that it still owns this exact run before patching a card. Clearing this on
+   * cancel/settle re-enables `submit`.
+   */
+  const activeRunRef = useRef<{ cardId: string } | null>(null);
   const reconnectingRef = useRef(false);
   const recoveredTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -257,7 +276,7 @@ export function useEvolutionSession(
     }
     streamRef.current?.stream.close();
     streamRef.current = null;
-    runningIdRef.current = null;
+    activeRunRef.current = null;
     reconnectingRef.current = false;
     keyRef.current = commitKey;
     setRunning(false);
@@ -272,16 +291,35 @@ export function useEvolutionSession(
   useEffect(
     () => () => {
       streamRef.current?.stream.close();
+      activeRunRef.current = null;
       if (recoveredTimer.current) clearTimeout(recoveredTimer.current);
     },
     []
   );
 
+  /**
+   * C7 / AC1 — stop the running delivery. The abort lands on the server's SSE
+   * response; the evolve generator checks the closed flag between events and
+   * returns before its terminal `saveWorkbenchCard`, so no half-finished card
+   * is persisted or replayed. Locally the card becomes `cancelled` (never
+   * `done`) and the session is immediately free for another submit.
+   */
+  const cancel = useCallback(() => {
+    const run = activeRunRef.current;
+    if (!run) return;
+    activeRunRef.current = null;
+    streamRef.current?.stream.close();
+    streamRef.current = null;
+    setRunning(false);
+    // No error text: a cancelled run is a user decision, not a failure.
+    patchCard(run.cardId, { status: 'cancelled', error: null });
+  }, [patchCard]);
+
   const submit = useCallback(
     (intent: string, target?: string) => {
       const current = repoRef.current;
       const text = intent.trim();
-      if (!current || !text || runningIdRef.current) return;
+      if (!current || !text || activeRunRef.current) return;
 
       const cardId = newTempCardId();
       const card: EvolutionCard = {
@@ -303,13 +341,22 @@ export function useEvolutionSession(
       bucketsRef.current.set(keyRef.current, next);
       setCards(next);
 
-      runningIdRef.current = cardId;
+      const run = { cardId };
+      activeRunRef.current = run;
       setRunning(true);
+
+      /**
+       * C7 — settle/cancel clears `activeRunRef`, so a frame that was already
+       * queued in the stream reader (or a fake stream's late `fire()`) can no
+       * longer patch this card. Only the run that still owns the ref may act.
+       */
+      const owns = () => activeRunRef.current === run;
 
       const stages: Record<string, 'running' | 'done'> = {};
       const stream = client.evolveStream(current.id, text, target);
       streamRef.current = { kind: 'evolve', stream };
       stream.onEvent((event) => {
+        if (!owns()) return;
         if (event.type === 'stage') {
           stages[event.payload.stage] = event.payload.status;
           patchCard(cardId, {
@@ -327,7 +374,7 @@ export function useEvolutionSession(
             commit: event.payload.commit ?? null,
             status: 'done'
           });
-          runningIdRef.current = null;
+          activeRunRef.current = null;
           setRunning(false);
         } else {
           patchCard(cardId, {
@@ -337,26 +384,26 @@ export function useEvolutionSession(
             conflict: event.payload.conventionConflict ?? null,
             status: 'error'
           });
-          runningIdRef.current = null;
+          activeRunRef.current = null;
           setRunning(false);
         }
       });
       stream.onError((err) => {
+        if (!owns()) return;
         patchCard(cardId, {
           error: err instanceof Error ? err.message : String(err),
           status: 'error'
         });
-        runningIdRef.current = null;
+        activeRunRef.current = null;
         setRunning(false);
       });
       stream.onDone(() => {
+        if (!owns()) return;
         // Safety net: the terminal SSE event already finalized the card; this
         // only guards a stream that ends without one.
-        if (runningIdRef.current === cardId) {
-          patchCard(cardId, { status: 'done' });
-          runningIdRef.current = null;
-          setRunning(false);
-        }
+        patchCard(cardId, { status: 'done' });
+        activeRunRef.current = null;
+        setRunning(false);
       });
       stream.connect();
     },
@@ -369,6 +416,7 @@ export function useEvolutionSession(
   return {
     cards,
     running,
-    submit
+    submit,
+    cancel
   };
 }
