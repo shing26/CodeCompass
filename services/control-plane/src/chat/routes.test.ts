@@ -168,6 +168,145 @@ describe('chat routes error contract (R3)', () => {
   });
 });
 
+// ---------- C6: client disconnect cancels the turn ----------
+
+/** Poll until `predicate()` is true (or fail after `timeoutMs`). */
+async function waitUntil(predicate: () => boolean, timeoutMs = 1_000): Promise<void> {
+  const start = Date.now();
+  while (!predicate()) {
+    if (Date.now() - start > timeoutMs) throw new Error('waitUntil timed out');
+    await new Promise((r) => setTimeout(r, 5));
+  }
+}
+
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
+describe('C6 chat turn cancellation', () => {
+  let srv: http.Server;
+  let url = '';
+  let c6store: ChatStore;
+  const c6agents = new Map<string, ReActAgent>();
+
+  beforeAll(async () => {
+    const db = openDb(':memory:');
+    c6store = new ChatStore(db);
+    c6store.init();
+    const runtime: ChatRuntime = {
+      store: c6store,
+      llm: {
+        configured: () => true,
+        activeProfileName: 'default',
+        profileNames: ['default'],
+        switchTo: () => {}
+      } as unknown as ChatRuntime['llm'],
+      mcp: { connected: false, toolCount: 0 } as unknown as ChatRuntime['mcp'],
+      log: { write: () => {} } as unknown as ChatRuntime['log'],
+      agents: c6agents,
+      timings: { heartbeatMs: 50, slowFirstTokenMs: 80, verySlowFirstTokenMs: 100, toolLongMs: 40 }
+    };
+    const app = express();
+    app.use(express.json());
+    registerChatRoutes(app, runtime);
+    srv = http.createServer(app);
+    await new Promise<void>((resolve) => srv.listen(0, '127.0.0.1', resolve));
+    url = `http://127.0.0.1:${(srv.address() as AddressInfo).port}`;
+  });
+
+  afterAll(async () => {
+    await new Promise<void>((resolve) => srv.close(() => resolve()));
+  });
+
+  it('client abort cancels the turn: signal reaches the agent and nothing is persisted (AC1/AC2)', async () => {
+    c6store.createSession('abort1', 'repo-x', '中止会话');
+    let runStarted = false;
+    let turnSignal: AbortSignal | undefined;
+    c6agents.set('abort1', {
+      setSessionRepo: () => {},
+      seedHistory: () => {},
+      runSerialized: (_msg: string, opts?: { signal?: AbortSignal }) => {
+        runStarted = true;
+        turnSignal = opts?.signal;
+        return new Promise((resolve, reject) => {
+          // Base implementation never receives `signal`: this late answer is
+          // exactly the "keeps running and persists" behaviour C6 removes.
+          const timer = setTimeout(
+            () =>
+              resolve({
+                answer: '迟到的答案',
+                citations: [],
+                steps: 1,
+                fallback: false,
+                turnId: 'abort1:1'
+              }),
+            80
+          );
+          opts?.signal?.addEventListener(
+            'abort',
+            () => {
+              clearTimeout(timer);
+              reject(Object.assign(new Error('aborted'), { name: 'AbortError' }));
+            },
+            { once: true }
+          );
+        });
+      }
+    } as unknown as ReActAgent);
+
+    const controller = new AbortController();
+    const request = fetch(`${url}/api/chat/sessions/abort1/messages`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ message: '跑一半就停' }),
+      signal: controller.signal
+    });
+    await waitUntil(() => runStarted);
+    controller.abort();
+    // SSE headers already resolved the fetch promise; aborting kills the body
+    // stream. Drain it (ignoring the error) so the server sees the close.
+    const response = await request.catch(() => null);
+    if (response) await response.text().catch(() => '');
+    // Give the base implementation time to finish its (uncancelled) late answer.
+    await sleep(150);
+
+    // AC1: the SSE close must hand an AbortSignal to the agent, aborted.
+    expect(turnSignal).toBeInstanceOf(AbortSignal);
+    expect(turnSignal!.aborted).toBe(true);
+    // AC2: the cancelled turn never lands an assistant row; only the user's
+    // message was persisted before the run started.
+    const messages = c6store.getMessages('abort1');
+    expect(messages.filter((m) => m.role === 'assistant')).toHaveLength(0);
+    expect(messages.filter((m) => m.role === 'user')).toHaveLength(1);
+  });
+
+  it('a normally completed turn still persists the assistant message (AC4.3)', async () => {
+    c6store.createSession('ok-normal', 'repo-x', '正常会话');
+    c6agents.set('ok-normal', {
+      setSessionRepo: () => {},
+      seedHistory: () => {},
+      runSerialized: async () => ({
+        answer: '正常答案',
+        citations: [],
+        steps: 1,
+        fallback: false,
+        turnId: 'ok-normal:1'
+      })
+    } as unknown as ReActAgent);
+
+    const res = await fetch(`${url}/api/chat/sessions/ok-normal/messages`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ message: '正常问题' })
+    });
+    expect(res.status).toBe(200);
+    await res.text();
+
+    const messages = c6store.getMessages('ok-normal');
+    expect(messages.map((m) => m.role)).toEqual(['user', 'assistant']);
+    expect(messages[1].content).toBe('正常答案');
+  });
+});
+
+
 // ---------- v1.8 chat progress / heartbeat / hints (ADR-0024) ----------
 
 describe('v1.8 chat progress stream (ADR-0024)', () => {

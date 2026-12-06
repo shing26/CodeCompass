@@ -767,3 +767,84 @@ describe('v1.8 REPL progress line (ADR-0024)', () => {
     );
   });
 });
+
+// ---------- C6: cancellation via AbortSignal ----------
+
+async function waitForCondition(predicate: () => boolean, timeoutMs = 1_000): Promise<void> {
+  const start = Date.now();
+  while (!predicate()) {
+    if (Date.now() - start > timeoutMs) throw new Error('waitForCondition timed out');
+    await new Promise((r) => setTimeout(r, 5));
+  }
+}
+
+describe('C6 ReActAgent cancellation', () => {
+  it('aborting mid-turn rejects at the next step boundary and never mutates history (AC1/AC2)', async () => {
+    const bodies: Array<Record<string, unknown>> = [];
+    let calls = 0;
+    let release!: () => void;
+    const gate = new Promise<void>((r) => {
+      release = r;
+    });
+    const fetchImpl = (async (_url: unknown, init?: { body?: string }) => {
+      if (init?.body) bodies.push(JSON.parse(init.body) as Record<string, unknown>);
+      calls += 1;
+      if (calls === 1) await gate;
+      return sseResponse([{ choices: [{ delta: { content: calls === 1 ? '迟到的半截回答' : '第二问答案' } }] }]);
+    }) as unknown as typeof fetch;
+    const agent = new ReActAgent({ mcp: makeMcp(), llm: makeLlm(llmEnv), log: noopLog, onDelta: () => {}, fetchImpl });
+
+    const controller = new AbortController();
+    const first = agent.runSerialized('第一问', { signal: controller.signal });
+    await waitForCondition(() => calls === 1);
+    controller.abort();
+    // Release the in-flight (uninterruptible) provider call; the run must stop
+    // at its next cancellation check instead of proceeding.
+    release();
+
+    await expect(first).rejects.toMatchObject({ name: 'ChatTurnAbortedError' });
+    expect(calls).toBe(1); // no further step was started
+
+    // History untouched: the cancelled answer must not leak into the next turn.
+    const second = await agent.runSerialized('第二问');
+    expect(second.answer).toBe('第二问答案');
+    const lastBody = bodies[bodies.length - 1];
+    expect(JSON.stringify(lastBody.messages)).not.toContain('迟到的半截回答');
+    expect(JSON.stringify(lastBody.messages)).toContain('第二问');
+  });
+
+  it('abort releases the per-session queue so the next turn starts immediately (AC3)', async () => {
+    let calls = 0;
+    let releaseFirst!: () => void;
+    const firstGate = new Promise<void>((r) => {
+      releaseFirst = r;
+    });
+    const fetchImpl = (async () => {
+      calls += 1;
+      if (calls === 1) await firstGate;
+      return sseResponse([{ choices: [{ delta: { content: calls === 1 ? 'first' : 'second' } }] }]);
+    }) as unknown as typeof fetch;
+    const agent = new ReActAgent({ mcp: makeMcp(), llm: makeLlm(llmEnv), log: noopLog, onDelta: () => {}, fetchImpl });
+
+    const controller = new AbortController();
+    const first = agent.runSerialized('one', { signal: controller.signal });
+    await waitForCondition(() => calls === 1);
+    const second = agent.runSerialized('two'); // queued behind the first turn
+    await new Promise((r) => setTimeout(r, 30));
+    expect(calls).toBe(1); // still queued while the first turn is in flight
+
+    try {
+      controller.abort();
+      // The queued turn must not wait for the first provider call to return.
+      const raced = await Promise.race([
+        second.then((turn) => turn.answer),
+        new Promise<string>((r) => setTimeout(() => r('TIMEOUT'), 500)),
+      ]);
+      expect(raced).toBe('second');
+      expect(calls).toBe(2);
+    } finally {
+      releaseFirst();
+      await first.catch(() => undefined);
+    }
+  });
+});

@@ -11,7 +11,7 @@ import {
   type ChatProgressEvent
 } from '../../../../packages/contracts/src/index';
 import { randomUUID } from 'node:crypto';
-import { ReActAgent } from './agent.js';
+import { ChatTurnAbortedError, ReActAgent } from './agent.js';
 import type { ChatStore } from './store.js';
 import type { LlmManager } from './llm.js';
 import type { InProcessMcpClient } from './client.js';
@@ -126,12 +126,17 @@ export function registerChatRoutes(app: express.Express, chat: ChatRuntime): voi
     if (!message) return res.status(400).json({ error: 'message required', code: 'chat_message_required' });
 
     // M4-01: client disconnects mid-stream must not crash the server —
-    // guard every write, swallow stream errors, still complete + persist.
+    // guard every write and swallow stream errors. C6: the disconnect now
+    // cancels the turn (nothing persisted) instead of running it to completion.
     res.on('error', () => {});
+    // C6: a client that stops (fetch abort / tab close) closes the SSE stream.
+    // That now cancels the turn instead of letting it run to completion.
+    const turnAbort = new AbortController();
     let closed = false;
     res.on('close', () => {
       closed = true;
       cleanupTurn();
+      turnAbort.abort();
     });
     const send = (event: string, data: unknown) => {
       if (closed || res.writableEnded || res.destroyed) return;
@@ -140,6 +145,7 @@ export function registerChatRoutes(app: express.Express, chat: ChatRuntime): voi
       } catch {
         closed = true;
         cleanupTurn();
+        turnAbort.abort();
       }
     };
 
@@ -262,6 +268,8 @@ export function registerChatRoutes(app: express.Express, chat: ChatRuntime): voi
           flushDelta();
           send('regenerate', {});
         },
+        // C6 — cancellation follows the SSE connection.
+        signal: turnAbort.signal,
       });
       flushDelta();
       cleanupTurn();
@@ -284,12 +292,20 @@ export function registerChatRoutes(app: express.Express, chat: ChatRuntime): voi
       if (!closed) res.end();
       else try { res.end(); } catch { /* socket already gone */ }
     } catch (err) {
+      cleanupTurn();
+      // C6 — a cancelled turn is not a failure: the partial answer lives only
+      // in the client's buffer and is NEVER persisted (AC2); no error frame.
+      if (turnAbort.signal.aborted || err instanceof ChatTurnAbortedError) {
+        if (res.headersSent) {
+          try { res.end(); } catch { /* socket already gone */ }
+        }
+        return;
+      }
       // R1 review P2-5 (closed by R3): provider failures often echo the
       // request URL/params into `message`. The reason is now masked before it
       // touches ANY egress— the persisted note, the 500 JSON, and the SSE
       // error frame alike—and carries the stable `chat_run_failed` code so the
       // frontend can render human guidance instead of a raw string (V27-12).
-      cleanupTurn();
       const errorCode = isTimeoutError(err) ? ERROR_CODES.chat_llm_timeout : ERROR_CODES.chat_run_failed;
       const reason = maskSensitiveText(
         err instanceof Error ? err.message : String(err)

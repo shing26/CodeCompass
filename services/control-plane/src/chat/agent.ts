@@ -20,6 +20,45 @@ interface RunOptions {
   onRegenerate?: () => void;
   /** ADR-0024 — 阶段进度（routes 转 SSE progress 帧；REPL 打单行）。 */
   onProgress?: (event: ChatProgressEvent) => void;
+  /** C6 — 客户端断开时的取消信号。在 LLM/工具步骤之间检查：已发出的工具调用
+   * 允许跑完，但结果丢弃，不再进入后续步骤。 */
+  signal?: AbortSignal;
+}
+
+/** C6 — 轮次被调用方取消（客户端断开）。与供应商失败语义不同：routes 既不
+ * 落库回答，也不发 error 帧。 */
+export class ChatTurnAbortedError extends Error {
+  constructor() {
+    super('chat turn aborted');
+    this.name = 'ChatTurnAbortedError';
+  }
+}
+
+function throwIfAborted(signal?: AbortSignal): void {
+  if (signal?.aborted) throw new ChatTurnAbortedError();
+}
+
+/** C6 — race a promise against an AbortSignal so a cancelled turn releases the
+ * per-session queue immediately instead of waiting for the in-flight LLM call
+ * (which cannot be interrupted without touching the provider layer). The
+ * detached run still stops at its next step boundary via throwIfAborted. */
+function abortable<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> {
+  if (!signal) return promise;
+  if (signal.aborted) return Promise.reject(new ChatTurnAbortedError());
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => reject(new ChatTurnAbortedError());
+    signal.addEventListener('abort', onAbort, { once: true });
+    promise.then(
+      (value) => {
+        signal.removeEventListener('abort', onAbort);
+        resolve(value);
+      },
+      (error) => {
+        signal.removeEventListener('abort', onAbort);
+        reject(error);
+      },
+    );
+  });
 }
 
 const SYSTEM_PROMPT = `你是 compass-copilot：以 CodeCompass MCP（17 个确定性工具）为唯一事实源的对话式副驾。
@@ -156,20 +195,30 @@ export class ReActAgent {
   }
 
   /** QA-04: serialize turns per agent — a second message queued to the same
-   * session waits for the in-flight one instead of interleaving history. */
+   * session waits for the in-flight one instead of interleaving history.
+   * C6: an aborted turn releases the queue right away (the detached run winds
+   * down at its next cancellation check and never mutates history). */
   runSerialized(
     intent: string,
     opts: RunOptions = {},
   ): Promise<AgentTurn> {
-    const next = this.inFlight.then(() => this.run(intent, opts));
-    this.inFlight = next.catch(() => undefined);
-    return next;
+    const runPromise = this.inFlight.then(() => {
+      throwIfAborted(opts.signal);
+      return this.run(intent, opts);
+    });
+    const settled = abortable(runPromise, opts.signal);
+    // Queue advances when this turn settles OR the caller aborts it.
+    this.inFlight = settled.catch(() => undefined);
+    // The detached run may reject later; never let that surface as unhandled.
+    runPromise.catch(() => undefined);
+    return settled;
   }
 
   async run(
     intent: string,
     opts: RunOptions = {},
   ): Promise<AgentTurn> {
+    throwIfAborted(opts.signal);
     // Ticket 08 (v1.1) — one correlation key per question: it rides every
     // citation, both JSONL rows and the done payload, so the whole tool
     // sequence of a turn is retrievable as a unit by `turnId`.
@@ -183,7 +232,7 @@ export class ReActAgent {
       opts.onProgress?.({ phase, step, ...extra, turnId, elapsedMs: Date.now() - turnStart });
     };
     const llmTimeoutMs = resolveLlmTimeoutMs();
-    if (!this.deps.llm.configured()) return this.fallback(intent, turnId);
+    if (!this.deps.llm.configured()) return this.fallback(intent, turnId, opts.signal);
     const tools = this.deps.mcp.connected ? toToolSpecs(this.deps.mcp.toolsDetail) : [];
     const onDelta = opts.onDelta ?? this.deps.onDelta;
     // QA-03: the session's repo is part of the standing context so 「这个仓库」
@@ -204,6 +253,7 @@ export class ReActAgent {
     let answer = '';
 
     while (steps < MAX_STEPS) {
+      throwIfAborted(opts.signal);
       steps++;
       emitProgress('model', steps);
       const res = await this.deps.llm.chat(
@@ -224,6 +274,9 @@ export class ReActAgent {
         tool_calls: res.toolCalls,
       });
       for (const tc of res.toolCalls) {
+        // C6: abort between steps — an already-issued call finishes, this one
+        // never starts (and its result would be discarded anyway).
+        throwIfAborted(opts.signal);
         let args: Record<string, unknown> = {};
         try {
           args = JSON.parse(tc.function.arguments || '{}') as Record<string, unknown>;
@@ -283,6 +336,7 @@ export class ReActAgent {
     // rounds, the model never got a synthesis turn — the user saw an empty
     // answer despite successful tool results. Force one final no-tools chat.
     if (messages[messages.length - 1]?.role === 'tool') {
+      throwIfAborted(opts.signal);
       emitProgress('synthesis', steps + 1);
       const synthesis = await this.deps.llm.chat(messages, { onDelta, timeoutMs: llmTimeoutMs }, this.deps.fetchImpl);
       answer = synthesis.content;
@@ -295,6 +349,7 @@ export class ReActAgent {
     // answer, and an empty or stripped-out answer means the model never
     // actually concluded. Retry once with an explicit no-tools instruction.
     for (let retries = 0; retries < 1; retries++) {
+      throwIfAborted(opts.signal);
       const cleaned = stripTextToolCalls(answer);
       if (cleaned === answer && answer.trim()) break;
       answer = cleaned;
@@ -321,6 +376,9 @@ export class ReActAgent {
       /\[cite:\s*(\d+)\]/g,
       (m, n: string) => (citations.some((c) => c.n === Number(n)) ? m : '')
     );
+    // C6: a cancelled turn must not enter history — the aborted run winds down
+    // silently (no history mutation, no audit row) after its last step.
+    throwIfAborted(opts.signal);
     this.history.push({ role: 'user', content: intent }, { role: 'assistant', content: finalAnswer });
     this.deps.log.write('agent_turn', {
       steps,
@@ -345,7 +403,8 @@ export class ReActAgent {
 
   /** Deterministic degradation when no LLM is configured (reference semantics:
    * fallback:true, never fabricate). Keyword-routes the obvious intents. */
-  private async fallback(intent: string, turnId: string): Promise<AgentTurn> {
+  private async fallback(intent: string, turnId: string, signal?: AbortSignal): Promise<AgentTurn> {
+    throwIfAborted(signal);
     const lower = intent.toLowerCase();
     if (!this.deps.mcp.connected) {
       return {
@@ -359,6 +418,7 @@ export class ReActAgent {
     if (/scan|扫|哪里|改动|债务|debt|touch/.test(lower)) {
       // engine port: currentRepo is the repoId bound to the chat session
       const repoId = this.deps.mcp.currentRepo;
+      throwIfAborted(signal);
       const outcome = await this.deps.mcp.callTool('codecompass_scan', { repoId });
       return {
         answer: renderScan(outcome.payload),
