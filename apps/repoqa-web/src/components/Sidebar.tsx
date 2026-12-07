@@ -118,6 +118,22 @@ function filterSymbolTree(
   });
 }
 
+/**
+ * B8-E: every truncation point shows its total plus a clickable `+N` button.
+ * Clicking reveals one batch at a time (never the whole catalog at once), and
+ * an expanded list can be collapsed back to its initial limit.
+ */
+const ROUTE_LIMIT = 20;
+const ROUTE_SEARCH_LIMIT = 50;
+const ROUTE_BATCH = 20;
+const FILE_LIMIT = 30;
+const FILE_SEARCH_LIMIT = 100;
+const FILE_BATCH = 20;
+const TYPE_LIMIT = 8;
+const TYPE_BATCH = 8;
+const MEMBER_LIMIT = 12;
+const MEMBER_BATCH = 12;
+
 interface SidebarProps {
   repoName: string | null;
   symbols: RepoSymbol[];
@@ -157,7 +173,13 @@ export function Sidebar({
   const [query, setQuery] = useState('');
   /** v0.6 closeout: symbol-type filter ('all' = no kind constraint). */
   const [kindFilter, setKindFilter] = useState<SymbolKind | 'all'>('all');
+  /** B8-E: how many extra rows each truncation point has revealed. */
+  const [routeExtra, setRouteExtra] = useState(0);
+  const [fileExtra, setFileExtra] = useState(0);
+  const [typeExtras, setTypeExtras] = useState<Record<string, number>>({});
+  const [memberExtras, setMemberExtras] = useState<Record<string, number>>({});
   const searchRef = useRef<HTMLInputElement>(null);
+  const normalizedQuery = query.trim().toLowerCase();
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -178,18 +200,53 @@ export function Sidebar({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
 
+  /**
+   * B8-E: expansions are scoped to the current filter/repo. Clearing or
+   * changing the search resets every revealed batch; switching repos does the
+   * same so stale expansion never leaks into another catalog.
+   */
+  useEffect(() => {
+    setRouteExtra(0);
+    setFileExtra(0);
+    setTypeExtras({});
+    setMemberExtras({});
+  }, [repoName, normalizedQuery]);
+
   const routes = filterByKind(symbols, 'route');
   const tree = buildSymbolTree(symbols);
   const duplicateNames = useDuplicateNames(symbols);
-  const normalizedQuery = query.trim().toLowerCase();
   const visibleRoutes = normalizedQuery
     ? routes.filter((route) => matchesSymbol(route, normalizedQuery))
     : routes;
   const visibleTree = filterSymbolTree(tree, normalizedQuery, kindFilter);
   const symbolsVisible =
     normalizedQuery !== '' || symbolsExpanded || kindFilter !== 'all';
-  const routeItems = visibleRoutes.slice(0, normalizedQuery ? 50 : 20);
-  const symbolItems = visibleTree.slice(0, normalizedQuery ? 100 : 30);
+
+  const routeBaseLimit = normalizedQuery ? ROUTE_SEARCH_LIMIT : ROUTE_LIMIT;
+  const routeTotal = visibleRoutes.length;
+  const routeItems = visibleRoutes.slice(0, routeBaseLimit + routeExtra);
+  const routeRemaining = routeTotal - routeItems.length;
+
+  const fileBaseLimit = normalizedQuery ? FILE_SEARCH_LIMIT : FILE_LIMIT;
+  const symbolItems = visibleTree.slice(0, fileBaseLimit + fileExtra);
+  const fileTotal = visibleTree.length;
+  const fileRemaining = fileTotal - symbolItems.length;
+
+  const revealRoutes = () => setRouteExtra((extra) => extra + ROUTE_BATCH);
+  const collapseRoutes = () => setRouteExtra(0);
+  const revealFiles = () => setFileExtra((extra) => extra + FILE_BATCH);
+  const collapseFiles = () => setFileExtra(0);
+  const revealTypes = (file: string) =>
+    setTypeExtras((prev) => ({ ...prev, [file]: (prev[file] ?? 0) + TYPE_BATCH }));
+  const collapseTypes = (file: string) =>
+    setTypeExtras((prev) => ({ ...prev, [file]: 0 }));
+  const revealMembers = (typeId: number) =>
+    setMemberExtras((prev) => ({
+      ...prev,
+      [String(typeId)]: (prev[String(typeId)] ?? 0) + MEMBER_BATCH
+    }));
+  const collapseMembers = (typeId: number) =>
+    setMemberExtras((prev) => ({ ...prev, [String(typeId)]: 0 }));
 
   const openAt = (file: string, line: number | null | undefined, symbolName?: string) => {
     onNavigate?.(file, line ?? 1, undefined, symbolName);
@@ -251,9 +308,12 @@ export function Sidebar({
       </section>
 
       <section className="border-b border-line p-3">
-        <h2 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted">
+        <h2
+          data-testid="routes-head"
+          className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted"
+        >
           {/* V27-14 空态降噪：零数量不印「（0）」噪音，标题只留名。 */}
-          接口{routes.length > 0 && `（${routes.length}）`}
+          接口{routeTotal > 0 && `（${routeTotal}）`}
         </h2>
         {loading && <p className="text-xs text-muted">加载中…</p>}
         {!loading && routeItems.length === 0 && (
@@ -277,8 +337,30 @@ export function Sidebar({
               </button>
             </li>
           ))}
-          {routes.length > 20 && !normalizedQuery && (
-            <li className="text-xs text-muted">+{routes.length - 20} 更多</li>
+          {routeRemaining > 0 && (
+            <li>
+              <button
+                type="button"
+                data-testid="route-more"
+                onClick={revealRoutes}
+                className="px-1 text-xs text-accent hover:underline"
+                aria-label={`展开更多接口，剩余 ${routeRemaining} 条`}
+              >
+                +{routeRemaining} 更多
+              </button>
+            </li>
+          )}
+          {routeExtra > 0 && (
+            <li>
+              <button
+                type="button"
+                data-testid="route-collapse"
+                onClick={collapseRoutes}
+                className="px-1 text-xs text-muted hover:underline"
+              >
+                收起
+              </button>
+            </li>
           )}
         </ul>
       </section>
@@ -317,78 +399,180 @@ export function Sidebar({
         {!loading && symbolsVisible && symbolItems.length === 0 && (
           <p className="text-xs text-muted">无匹配符号</p>
         )}
+        {!loading && symbolsVisible && fileTotal > fileBaseLimit && (
+          <p data-testid="symbol-file-total" className="mb-1 text-xs text-muted">
+            共 {fileTotal} 个文件
+          </p>
+        )}
         {!loading && symbolsVisible && (
           <ul className="space-y-1.5">
-            {symbolItems.map((fileNode) => (
-              <li key={fileNode.file}>
+            {symbolItems.map((fileNode) => {
+              const typeExtra = typeExtras[fileNode.file] ?? 0;
+              const visibleTypes = fileNode.types.slice(0, TYPE_LIMIT + typeExtra);
+              const typeRemaining = fileNode.types.length - visibleTypes.length;
+              return (
+                <li key={fileNode.file}>
+                  <button
+                    type="button"
+                    data-testid="symbol-file"
+                    onClick={() => openAt(fileNode.file, 1)}
+                    className="flex w-full items-center gap-2 rounded px-1 text-left text-xs font-medium text-ink hover:bg-accent/10 hover:text-accent"
+                    title={fileNode.file}
+                  >
+                    <Badge>{languageBadgeFor(fileNode.file)}</Badge>
+                    <span className="min-w-0 flex-1 truncate">{fileNode.file}</span>
+                    <span className="shrink-0 font-mono text-micro text-muted">L1</span>
+                  </button>
+                  <ul className="ml-2 space-y-0.5 border-l border-line pl-2">
+                    {visibleTypes.map((typeNode) => {
+                      const memberKey = String(typeNode.symbol.id);
+                      const memberExtra = memberExtras[memberKey] ?? 0;
+                      const visibleMembers = typeNode.members.slice(
+                        0,
+                        MEMBER_LIMIT + memberExtra
+                      );
+                      const memberRemaining =
+                        typeNode.members.length - visibleMembers.length;
+                      return (
+                        <li key={typeNode.symbol.id}>
+                          <button
+                            type="button"
+                            data-testid="symbol-type"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              openAt(typeNode.symbol.filePath, typeNode.symbol.lineStart, typeNode.symbol.name);
+                            }}
+                            className="flex w-full items-center gap-2 rounded px-1 text-left text-xs text-muted hover:bg-accent/10 hover:text-accent"
+                            title={`${typeNode.symbol.filePath}:${typeNode.symbol.lineStart ?? 1}`}
+                          >
+                            {typeNode.symbol.displayPath && (
+                              <Badge tone="callee">{httpMethodFor(typeNode.symbol)}</Badge>
+                            )}
+                            <span className="min-w-0 flex-1 truncate">
+                              <span className="text-muted">{KIND_FILTER_OPTIONS.find((o) => o.value === typeNode.symbol.kind)?.label ?? typeNode.symbol.kind}</span>{' '}
+                              {displayLabel(typeNode.symbol, duplicateNames)}
+                            </span>
+                            <span className="shrink-0 font-mono text-micro text-muted">
+                              {lineRangeFor(typeNode.symbol)}
+                            </span>
+                          </button>
+                          {typeNode.members.length > 0 && (
+                            <ul className="ml-3 space-y-0.5 border-l border-line pl-2">
+                              {visibleMembers.map((m) => (
+                                <li key={m.id}>
+                                  <button
+                                    type="button"
+                                    data-testid="symbol-member"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      openAt(m.filePath, m.lineStart, m.name);
+                                    }}
+                                    className="flex w-full items-center gap-2 rounded px-1 text-left text-xs text-muted hover:bg-accent/10 hover:text-accent"
+                                    title={`${m.filePath}:${m.lineStart ?? 1}`}
+                                  >
+                                    {m.displayPath && (
+                                      <Badge tone="callee">{httpMethodFor(m)}</Badge>
+                                    )}
+                                    <span className="min-w-0 flex-1 truncate">
+                                      {displayLabel(m, duplicateNames)}
+                                    </span>
+                                    <span className="shrink-0 font-mono text-micro text-muted">
+                                      {lineRangeFor(m)}
+                                    </span>
+                                  </button>
+                                </li>
+                              ))}
+                              {memberRemaining > 0 && (
+                                <li>
+                                  <span className="text-micro text-muted">
+                                    共 {typeNode.members.length} 个成员 ·{' '}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    data-testid="symbol-member-more"
+                                    onClick={() => revealMembers(typeNode.symbol.id)}
+                                    className="text-xs text-accent hover:underline"
+                                    aria-label={`展开更多成员，剩余 ${memberRemaining} 个`}
+                                  >
+                                    +{memberRemaining} 更多
+                                  </button>
+                                </li>
+                              )}
+                              {memberExtra > 0 && (
+                                <li>
+                                  <button
+                                    type="button"
+                                    data-testid="symbol-member-collapse"
+                                    onClick={() => collapseMembers(typeNode.symbol.id)}
+                                    className="text-xs text-muted hover:underline"
+                                  >
+                                    收起
+                                  </button>
+                                </li>
+                              )}
+                            </ul>
+                          )}
+                        </li>
+                      );
+                    })}
+                    {typeRemaining > 0 && (
+                      <li>
+                        <span className="text-micro text-muted">
+                          共 {fileNode.types.length} 个类型 ·{' '}
+                        </span>
+                        <button
+                          type="button"
+                          data-testid="symbol-type-more"
+                          onClick={() => revealTypes(fileNode.file)}
+                          className="text-xs text-accent hover:underline"
+                          aria-label={`展开更多类型，剩余 ${typeRemaining} 个`}
+                        >
+                          +{typeRemaining} 更多
+                        </button>
+                      </li>
+                    )}
+                    {typeExtra > 0 && (
+                      <li>
+                        <button
+                          type="button"
+                          data-testid="symbol-type-collapse"
+                          onClick={() => collapseTypes(fileNode.file)}
+                          className="text-xs text-muted hover:underline"
+                        >
+                          收起
+                        </button>
+                      </li>
+                    )}
+                  </ul>
+                </li>
+              );
+            })}
+            {fileRemaining > 0 && (
+              <li>
+                <span className="text-micro text-muted">共 {fileTotal} 个文件 · </span>
                 <button
                   type="button"
-                  data-testid="symbol-file"
-                  onClick={() => openAt(fileNode.file, 1)}
-                  className="flex w-full items-center gap-2 rounded px-1 text-left text-xs font-medium text-ink hover:bg-accent/10 hover:text-accent"
-                  title={fileNode.file}
+                  data-testid="symbol-file-more"
+                  onClick={revealFiles}
+                  className="text-xs text-accent hover:underline"
+                  aria-label={`展开更多文件，剩余 ${fileRemaining} 个`}
                 >
-                  <Badge>{languageBadgeFor(fileNode.file)}</Badge>
-                  <span className="min-w-0 flex-1 truncate">{fileNode.file}</span>
-                  <span className="shrink-0 font-mono text-micro text-muted">L1</span>
+                  +{fileRemaining} 更多
                 </button>
-                <ul className="ml-2 space-y-0.5 border-l border-line pl-2">
-                  {fileNode.types.slice(0, 8).map((typeNode) => (
-                    <li key={typeNode.symbol.id}>
-                      <button
-                        type="button"
-                        data-testid="symbol-type"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          openAt(typeNode.symbol.filePath, typeNode.symbol.lineStart, typeNode.symbol.name);
-                        }}
-                        className="flex w-full items-center gap-2 rounded px-1 text-left text-xs text-muted hover:bg-accent/10 hover:text-accent"
-                        title={`${typeNode.symbol.filePath}:${typeNode.symbol.lineStart ?? 1}`}
-                      >
-                        {typeNode.symbol.displayPath && (
-                          <Badge tone="callee">{httpMethodFor(typeNode.symbol)}</Badge>
-                        )}
-                        <span className="min-w-0 flex-1 truncate">
-                          <span className="text-muted">{KIND_FILTER_OPTIONS.find((o) => o.value === typeNode.symbol.kind)?.label ?? typeNode.symbol.kind}</span>{' '}
-                          {displayLabel(typeNode.symbol, duplicateNames)}
-                        </span>
-                        <span className="shrink-0 font-mono text-micro text-muted">
-                          {lineRangeFor(typeNode.symbol)}
-                        </span>
-                      </button>
-                      {typeNode.members.length > 0 && (
-                        <ul className="ml-3 space-y-0.5 border-l border-line pl-2">
-                          {typeNode.members.slice(0, 12).map((m) => (
-                            <li key={m.id}>
-                              <button
-                                type="button"
-                                data-testid="symbol-member"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  openAt(m.filePath, m.lineStart, m.name);
-                                }}
-                                className="flex w-full items-center gap-2 rounded px-1 text-left text-xs text-muted hover:bg-accent/10 hover:text-accent"
-                                title={`${m.filePath}:${m.lineStart ?? 1}`}
-                              >
-                                {m.displayPath && (
-                                  <Badge tone="callee">{httpMethodFor(m)}</Badge>
-                                )}
-                                <span className="min-w-0 flex-1 truncate">
-                                  {displayLabel(m, duplicateNames)}
-                                </span>
-                                <span className="shrink-0 font-mono text-micro text-muted">
-                                  {lineRangeFor(m)}
-                                </span>
-                              </button>
-                            </li>
-                          ))}
-                        </ul>
-                      )}
-                    </li>
-                  ))}
-                </ul>
               </li>
-            ))}
+            )}
+            {fileExtra > 0 && (
+              <li>
+                <button
+                  type="button"
+                  data-testid="symbol-file-collapse"
+                  onClick={collapseFiles}
+                  className="text-xs text-muted hover:underline"
+                >
+                  收起
+                </button>
+              </li>
+            )}
           </ul>
         )}
       </section>
