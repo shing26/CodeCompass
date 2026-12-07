@@ -176,9 +176,22 @@ function ModelSelect({
   onSwitchModel
 }: {
   modelInfo: { profiles: string[]; active: string; configured: boolean } | null;
-  onSwitchModel: (name: string) => void;
+  onSwitchModel: (name: string) => Promise<void>;
 }) {
   const [error, setError] = useState<string | null>(null);
+  /**
+   * B7-E — 切换是异步的：必须 await，rejection 才会落到 catch。
+   * 失败时保留可见文案（再次选择即重试）；select 的 value 始终来自
+   * modelInfo.active，未生效的档位不会留在显示上。
+   */
+  const handleSwitch = async (name: string) => {
+    setError(null);
+    try {
+      await onSwitchModel(name);
+    } catch (err) {
+      setError(describeError(err));
+    }
+  };
   return (
     <>
       <select
@@ -186,12 +199,7 @@ function ModelSelect({
         className="w-full rounded-md border border-line bg-surface px-2 py-1 text-xs text-ink outline-none focus:border-accent disabled:opacity-50"
         value={modelInfo?.active ?? ''}
         onChange={(e) => {
-          try {
-            setError(null);
-            onSwitchModel(e.target.value);
-          } catch (err) {
-            setError(describeError(err));
-          }
+          void handleSwitch(e.target.value);
         }}
         disabled={!modelInfo?.profiles.length}
       >
@@ -292,7 +300,8 @@ export function ChatView(props: {
   /** v1.2.x：模型热切换数据（App 从 ChatRuntimeContext 消费下传——与 TopBar
    * 全局模型胶囊同源）。未传 = 无模型信息（组件级测试态）。 */
   modelInfo?: { profiles: string[]; active: string; configured: boolean } | null;
-  onSwitchModel?: (name: string) => void;
+  /** B7-E — 异步切换：调用方必须把 Promise 交回组件，失败才能被看到。 */
+  onSwitchModel?: (name: string) => Promise<void>;
   /** v1.2.x（R4-19）— 隐私确认后的草稿就绪提示。 */
   draftReady?: boolean;
   onDismissDraftReady?: () => void;
@@ -664,7 +673,7 @@ export function ChatView(props: {
         {/* CM-05 前置：模型配置是高级项——默认折叠，等第二 profile 配好后可展开 */}
         <details className="text-xs">
           <summary className="chat-hint cursor-pointer pb-1.5 text-muted">模型设置</summary>
-          <ModelSelect modelInfo={modelInfo ?? null} onSwitchModel={onSwitchModel ?? (() => {})} />
+          <ModelSelect modelInfo={modelInfo ?? null} onSwitchModel={onSwitchModel ?? (async () => {})} />
         </details>
       </aside>
 

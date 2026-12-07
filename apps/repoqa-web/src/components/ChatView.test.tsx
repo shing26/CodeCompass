@@ -490,6 +490,67 @@ describe('design-ime-enter：IME 组合中的 Enter 不发送', () => {
   });
 });
 
+// ---------- B7-E 模型切换失败反馈 ----------
+
+describe('B7-E 模型切换失败可见且显示值回退', () => {
+  const modelInfo = { profiles: ['default', 'alt'], active: 'default', configured: true };
+
+  /** 让异步切换的 rejection/resolution 与随后的 setState 落盘。 */
+  async function flushSwitch() {
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+  }
+
+  it('切换失败：hint 显示「模型切换失败」，select 仍停在原 active', async () => {
+    const onSwitchModel = vi.fn().mockRejectedValue(new Error('switchModel failed: 500'));
+    renderChat({}, undefined, { modelInfo, onSwitchModel });
+    const select = (await screen.findByTestId('chat-model-select')) as HTMLSelectElement;
+    expect(select).toHaveValue('default');
+
+    fireEvent.change(select, { target: { value: 'alt' } });
+    await flushSwitch();
+
+    expect(onSwitchModel).toHaveBeenCalledWith('alt');
+    expect(screen.getByText(/模型切换失败/)).toBeInTheDocument();
+    // 未生效的档位不得留在显示值上
+    expect(select).toHaveValue('default');
+  });
+
+  it('切换成功后不出现错误文案，hint 恢复「热切换即时生效」', async () => {
+    const onSwitchModel = vi.fn().mockResolvedValue(undefined);
+    renderChat({}, undefined, { modelInfo, onSwitchModel });
+    const select = await screen.findByTestId('chat-model-select');
+
+    fireEvent.change(select, { target: { value: 'alt' } });
+    await flushSwitch();
+
+    expect(onSwitchModel).toHaveBeenCalledWith('alt');
+    expect(screen.getByText('热切换即时生效')).toBeInTheDocument();
+    expect(screen.queryByText(/模型切换失败/)).not.toBeInTheDocument();
+  });
+
+  it('失败后再次选择即重试：成功后错误文案清除', async () => {
+    const onSwitchModel = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('switchModel failed: 500'))
+      .mockResolvedValueOnce(undefined);
+    renderChat({}, undefined, { modelInfo, onSwitchModel });
+    const select = await screen.findByTestId('chat-model-select');
+
+    fireEvent.change(select, { target: { value: 'alt' } });
+    await flushSwitch();
+    expect(screen.getByText(/模型切换失败/)).toBeInTheDocument();
+
+    fireEvent.change(select, { target: { value: 'alt' } });
+    await flushSwitch();
+
+    expect(screen.getByText('热切换即时生效')).toBeInTheDocument();
+    expect(screen.queryByText(/模型切换失败/)).not.toBeInTheDocument();
+    expect(onSwitchModel).toHaveBeenCalledTimes(2);
+  });
+});
+
 describe('design-c2 聊天失败恢复路径', () => {
   it('发送失败后保留原文、失败落在本轮条目并带重试入口', async () => {
     const user = userEvent.setup();
