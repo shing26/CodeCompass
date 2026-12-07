@@ -313,6 +313,26 @@ describe('TopBar workbench header (Issue 31)', () => {
     expect(screen.queryByTestId('topbar-model-error')).not.toBeInTheDocument();
   });
 
+  it('B7-E: 切换仓库后清除上一次模型切换失败提示', async () => {
+    const user = userEvent.setup();
+    const onSwitchModel = vi.fn().mockRejectedValue(new Error('switchModel failed: 500'));
+    const props = baseProps({
+      currentRepo: readyRepo,
+      modelInfo: { profiles: ['deepseek-v4-flash', 'gpt-4o'], active: 'deepseek-v4-flash', configured: true },
+      onSwitchModel
+    });
+    const { rerender } = render(<TopBar {...props} />);
+
+    await user.click(screen.getByTestId('topbar-model'));
+    await user.click(screen.getByTestId('topbar-model-option-gpt-4o'));
+    await flushSwitch();
+    expect(screen.getByTestId('topbar-model-error')).toHaveTextContent('模型切换失败');
+
+    // 切到另一个仓库：上一次的失败提示不再适用（TopBar 不随仓库重挂载）
+    rerender(<TopBar {...props} currentRepo={{ ...readyRepo, id: 'repo-2', name: 'other-repo' }} />);
+    expect(screen.queryByTestId('topbar-model-error')).not.toBeInTheDocument();
+  });
+
   it('v1.2.x: unconfigured LLM shows the muted capsule state', () => {
     render(
       <TopBar
