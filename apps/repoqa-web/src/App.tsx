@@ -202,7 +202,7 @@ function WorkbenchShell() {
         sidebarOpen={sidebarOpen}
         importingRepo={repos.find((r) => r.status === 'indexing') ?? null}
         modelInfo={modelInfo}
-        onSwitchModel={(name) => void switchModel(name)}
+        onSwitchModel={switchModel}
         cloneRetry={cloneRetry}
         onPickFolder={(signal) => client.pickFolder(signal)}
         llmMode={runtime.llm.mode}
@@ -367,7 +367,7 @@ function WorkbenchShell() {
               repoId={repoId}
               repoName={currentRepo?.name ?? null}
               modelInfo={modelInfo}
-              onSwitchModel={(name) => void switchModel(name)}
+              onSwitchModel={switchModel}
               draftReady={draftReady}
               onDismissDraftReady={clearDraftReady}
               onNavigate={(symbol) => {
