@@ -122,6 +122,7 @@ function WorkbenchShell() {
     canvasAnchors,
     canvasTraceSteps,
     canvasTraceEmpty,
+    canvasNoTopApi,
     evolutionSession,
     consentPending,
     setConsentPending,
@@ -325,6 +326,7 @@ function WorkbenchShell() {
               anchors={canvasAnchors}
               traceSteps={canvasTraceSteps}
               traceEmpty={canvasTraceEmpty}
+              noTopApi={canvasNoTopApi}
               onNavigate={inspector.openFile}
               deepLinkFocus={deepLink.focus}
               deepLinkTraceId={deepLink.traceId}

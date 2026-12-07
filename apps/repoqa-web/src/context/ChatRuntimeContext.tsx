@@ -23,6 +23,10 @@ interface ChatRuntimeContextValue {
    * 该消息标 break=true）。Canvas 据此把骨架屏换成确定性兜底文案，而不是
    * 让「当前链路」整段消失、看起来永远在加载。 */
   canvasTraceEmpty: boolean;
+  /** B6-CC — 仪表盘已加载、该仓库没有任何可自动追踪的 Top API，且本次进入
+   * 拓扑视图尚未发起过任何链路。Canvas 据此显示确定的「无 Top API」空态，
+   * 而不是永久骨架屏；一旦发起追踪（消息流非空）交回骨架/结果分支处理。 */
+  canvasNoTopApi: boolean;
   evolutionSession: ReturnType<typeof useEvolutionSession>;
   consentPending: ConsentPending | null;
   setConsentPending: (v: ConsentPending | null) => void;
@@ -257,12 +261,25 @@ export function ChatRuntimeProvider({ children }: { children: ReactNode }) {
     return false;
   }, [messages]);
 
+  // B6-CC — 无 Top API 的仓库：仪表盘已加载（!dashboardLoading 且拿到
+  // dashboard）而 topApis 为空时，上面的自动追踪永远不会触发；此前 Canvas 的
+  // 「零锚点 && !traceEmpty」分支会永久停在骨架屏。这里把「没有可自动追踪的
+  // Top API」与「链路正在解析 / 已解析空」区分开——后两者分别由骨架屏与
+  // canvasTraceEmpty 表达；前者只在尚未发起过任何追踪（messages 为空）时成立，
+  // 用户手动发起追踪后立即让回原有的骨架/结果逻辑（AC4）。
+  const canvasNoTopApi = useMemo<boolean>(() => {
+    if (dashboardLoading || !dashboard) return false;
+    if ((dashboard.topApis?.length ?? 0) > 0) return false;
+    return messages.length === 0;
+  }, [dashboard, dashboardLoading, messages]);
+
   const value: ChatRuntimeContextValue = {
     runtime,
     totalUsage,
     canvasAnchors,
     canvasTraceSteps,
     canvasTraceEmpty,
+    canvasNoTopApi,
     evolutionSession,
     consentPending,
     setConsentPending,

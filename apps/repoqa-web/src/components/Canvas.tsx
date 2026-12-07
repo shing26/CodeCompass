@@ -52,6 +52,10 @@ interface CanvasProps {
   traceSteps?: TraceStep[] | null;
   /** v1.5 票 04（R5-13）— 最近一次链路解析完成但零锚点：骨架屏换确定性兜底文案。 */
   traceEmpty?: boolean;
+  /** B6-CC — 仪表盘已加载但该仓库没有可自动追踪的 Top API，且尚未发起任何
+   * 追踪：显示另一种确定性空态，而不是永久骨架屏。与 traceEmpty 是两种原因，
+   * 文案不得混用（traceEmpty 是「发起后解析为空」的结论）。 */
+  noTopApi?: boolean;
   /** code:// deep link routing; wired to the Inspector in ticket 05. */
   onNavigate?: (file: string, line: number, lineEnd?: number, symbolName?: string) => void;
   /** Issue 18: pinned "back to dashboard" entry inside the canvas. */
@@ -109,6 +113,7 @@ export function Canvas({
   anchors = null,
   traceSteps = null,
   traceEmpty = false,
+  noTopApi = false,
   onNavigate,
   onBackToDashboard,
   deepLinkFocus = null,
@@ -291,6 +296,7 @@ export function Canvas({
               // 空结果可能意味着什么，不猜具体原因。
               <div
                 data-testid="flow-empty"
+                data-empty-reason="empty-trace"
                 className="mx-auto mb-4 flex max-w-2xl items-start gap-2 rounded-md border border-line bg-subtle px-3 py-2 text-xs text-muted"
               >
                 <span aria-hidden="true">🔎</span>
@@ -302,7 +308,25 @@ export function Canvas({
                 </span>
               </div>
             )}
-            {flowAnchors.length === 0 && !traceEmpty && <FlowSkeleton />}
+            {flowAnchors.length === 0 && !traceEmpty && noTopApi && (
+              // B6-CC — 另一种「零链路」原因：仪表盘已加载，但这个仓库根本
+              // 没有可自动追踪的 Top API（自动追踪永远不会触发）。此前这里会
+              // 永久停在骨架屏。文案只陈述该仓库的事实与下一步入口，不复用
+              // 上面「发起追踪后零锚点」的结论——那是两个不同的判定。
+              <div
+                data-testid="flow-empty"
+                data-empty-reason="no-top-api"
+                className="mx-auto mb-4 flex max-w-2xl items-start gap-2 rounded-md border border-line bg-subtle px-3 py-2 text-xs text-muted"
+              >
+                <span aria-hidden="true">🔎</span>
+                <span>
+                  这个仓库没有可自动展开的 Top API——静态图谱没有识别到可自动追踪的
+                  HTTP 入口，因此不会自动展开示例链路。可在左侧符号树选择符号，或从
+                  上方概览的枢纽符号手动发起追踪。
+                </span>
+              </div>
+            )}
+            {flowAnchors.length === 0 && !traceEmpty && !noTopApi && <FlowSkeleton />}
             <div
               data-testid="offline-hint"
               className="mx-auto mb-3 flex max-w-2xl items-start gap-2 rounded-md border border-line bg-subtle px-3 py-2 text-xs text-muted"

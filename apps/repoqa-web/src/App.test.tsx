@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { App } from './App';
 import { RepoQAClient } from './client/RepoQAClient';
@@ -125,6 +125,22 @@ function autoDoneStream() {
     },
     connect: () => done(),
     close: () => undefined
+  };
+}
+
+/** Stream that stays in flight until the test explicitly calls finish(). */
+function controlledStream() {
+  let done = () => {};
+  return {
+    onEvent: () => () => undefined,
+    onError: () => () => undefined,
+    onDone: (fn: () => void) => {
+      done = fn;
+      return () => undefined;
+    },
+    connect: () => undefined,
+    close: () => undefined,
+    finish: () => done()
   };
 }
 
@@ -512,6 +528,68 @@ describe('v0.26-B ticket 03: gate impact tree → Inspector navigation', () => {
       expect(screen.getByTestId('breadcrumb-file')).toHaveTextContent('impact03/OwnerController.java')
     );
     expect(client.getFileRaw).toHaveBeenCalledWith('repo-1', 'impact03/OwnerController.java');
+  });
+});
+
+/* B6-CC — 无 Top API 的仓库进入拓扑视图：调用链区不能永久停在骨架屏，
+ * 而要显示确定的「无 Top API」空态；手动发起的追踪仍走原骨架/结果路径。 */
+describe('B6-CC no-Top-API topology empty state', () => {
+  beforeEach(() => {
+    window.history.replaceState(null, '', '/');
+  });
+
+  const noTopApiDashboard: RepoDashboard = { ...roundDashboard, topApis: [] };
+  const noTopApiRadar: DomainRadarResult = { ...roundRadar, topApis: [] };
+
+  function noTopApiClient(overrides: Partial<RepoQAClient> = {}) {
+    return makeClient({
+      getDashboard: vi.fn().mockResolvedValue(noTopApiDashboard),
+      radar: vi.fn().mockResolvedValue(noTopApiRadar),
+      ...overrides
+    });
+  }
+
+  it('shows flow-empty (not flow-skeleton) after the dashboard loads with no top API', async () => {
+    const client = noTopApiClient();
+    const user = userEvent.setup();
+    render(<App client={client} />);
+    await selectRepo(user);
+    // 概览层的空入口榜与 Canvas 消费同一份 dashboard：它出现即 dashboard 已加载。
+    await waitFor(() => expect(screen.getByTestId('top-apis-empty')).toBeInTheDocument());
+
+    expect(screen.queryByTestId('flow-skeleton')).not.toBeInTheDocument();
+    const empty = screen.getByTestId('flow-empty');
+    expect(empty).toHaveAttribute('data-empty-reason', 'no-top-api');
+    expect(empty).toHaveTextContent('Top API');
+    // 没有 Top API 时不会自动追踪，也就没有示例链路请求。
+    expect(client.queryRepo).not.toHaveBeenCalled();
+  });
+
+  it('keeps the skeleton while a manual trace is still resolving, then shows the original zero-anchor copy', async () => {
+    const stream = controlledStream();
+    const client = noTopApiClient({ queryRepo: vi.fn().mockReturnValue(stream) });
+    const user = userEvent.setup();
+    render(<App client={client} />);
+    await selectRepo(user);
+    await waitFor(() => expect(screen.getByTestId('top-apis-empty')).toBeInTheDocument());
+    expect(screen.getByTestId('flow-empty')).toHaveAttribute('data-empty-reason', 'no-top-api');
+
+    // 从概览层枢纽符号手动发起追踪：进行中仍显示骨架（AC4）。
+    const [hub] = await screen.findAllByTestId('hub-entry');
+    await user.click(hub);
+    await waitFor(() => expect(client.queryRepo).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(screen.getByTestId('flow-skeleton')).toBeInTheDocument());
+    expect(screen.queryByTestId('flow-empty')).not.toBeInTheDocument();
+
+    // 解析完成且零锚点：回到既有的「这条链路没有解析到任何静态调用边」文案，
+    // 不再显示无 Top API 的说明（两种原因不得混淆）。
+    await act(async () => {
+      stream.finish();
+    });
+    await waitFor(() => expect(screen.getByTestId('flow-empty')).toBeInTheDocument());
+    const empty = screen.getByTestId('flow-empty');
+    expect(empty).toHaveAttribute('data-empty-reason', 'empty-trace');
+    expect(empty).toHaveTextContent('没有解析到任何静态调用边');
   });
 });
 
