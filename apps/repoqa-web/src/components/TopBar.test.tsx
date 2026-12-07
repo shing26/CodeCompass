@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { TopBar } from './TopBar';
@@ -254,6 +254,63 @@ describe('TopBar workbench header (Issue 31)', () => {
     expect(screen.getByTestId('topbar-model-menu')).toBeInTheDocument();
     await user.click(screen.getByTestId('topbar-model-option-gpt-4o'));
     expect(onSwitchModel).toHaveBeenCalledWith('gpt-4o');
+  });
+
+  /** B7-E — 让异步切换的 rejection/resolution 与随后的 setState 落盘。 */
+  async function flushSwitch() {
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+  }
+
+  it('B7-E: 切换失败时胶囊旁给出可见错误，显示值仍是 modelInfo.active', async () => {
+    const user = userEvent.setup();
+    const onSwitchModel = vi.fn().mockRejectedValue(new Error('switchModel failed: 500'));
+    render(
+      <TopBar
+        {...baseProps({
+          currentRepo: readyRepo,
+          modelInfo: { profiles: ['deepseek-v4-flash', 'gpt-4o'], active: 'deepseek-v4-flash', configured: true },
+          onSwitchModel
+        })}
+      />
+    );
+
+    await user.click(screen.getByTestId('topbar-model'));
+    await user.click(screen.getByTestId('topbar-model-option-gpt-4o'));
+    await flushSwitch();
+
+    const alert = screen.getByTestId('topbar-model-error');
+    expect(alert).toHaveAttribute('role', 'alert');
+    expect(alert).toHaveTextContent('模型切换失败');
+    expect(onSwitchModel).toHaveBeenCalledWith('gpt-4o');
+
+    // 未生效的档位不得成为胶囊/菜单的当前值
+    expect(screen.getByTestId('topbar-model')).toHaveTextContent('deepseek-v4-flash');
+    await user.click(screen.getByTestId('topbar-model'));
+    expect(screen.getByTestId('topbar-model-option-deepseek-v4-flash')).toHaveTextContent('✓');
+    expect(screen.getByTestId('topbar-model-option-gpt-4o')).not.toHaveTextContent('✓');
+  });
+
+  it('B7-E: 切换成功不出现错误提示（成功路径不回归）', async () => {
+    const user = userEvent.setup();
+    const onSwitchModel = vi.fn().mockResolvedValue(undefined);
+    render(
+      <TopBar
+        {...baseProps({
+          currentRepo: readyRepo,
+          modelInfo: { profiles: ['deepseek-v4-flash', 'gpt-4o'], active: 'deepseek-v4-flash', configured: true },
+          onSwitchModel
+        })}
+      />
+    );
+
+    await user.click(screen.getByTestId('topbar-model'));
+    await user.click(screen.getByTestId('topbar-model-option-gpt-4o'));
+    await flushSwitch();
+
+    expect(onSwitchModel).toHaveBeenCalledWith('gpt-4o');
+    expect(screen.queryByTestId('topbar-model-error')).not.toBeInTheDocument();
   });
 
   it('v1.2.x: unconfigured LLM shows the muted capsule state', () => {

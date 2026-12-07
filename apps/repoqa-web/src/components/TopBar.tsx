@@ -9,6 +9,7 @@ import type {
 import { ImportRepoModal } from './ImportRepoModal';
 import { PrivacyPill } from './PrivacyPill';
 import { StatusStepper } from './StatusStepper';
+import { describeError } from '../client/errorCodes';
 import { useTheme } from '../hooks/useTheme';
 
 interface TopBarProps {
@@ -37,9 +38,10 @@ interface TopBarProps {
   /** Bug-12: repo currently being indexed (from catalog polling) — lets the
    * import dialog show live phase feedback while POST /api/repos is pending. */
   importingRepo?: Repo | null;
-  /** v1.2.x — 全局模型热切换：胶囊显示当前 profile，点开下拉即切（chat/evolve 即时生效）。 */
+  /** v1.2.x — 全局模型热切换：胶囊显示当前 profile，点开下拉即切（chat/evolve 即时生效）。
+   *  B7-E — 异步切换：调用方必须把 Promise 交回组件，失败才能被看到。 */
   modelInfo?: { profiles: string[]; active: string; configured: boolean } | null;
-  onSwitchModel?: (name: string) => void;
+  onSwitchModel?: (name: string) => Promise<void>;
   /** v1.2.x — 克隆瞬断重试（WS），透传给导入弹窗的克隆阶段提示。 */
   cloneRetry?: { attempt: number; backoffMs: number } | null;
   /** v0.25.0 批次 1：原生目录选择器（可选，未传时按钮隐藏）。
@@ -136,6 +138,17 @@ export function TopBar({
   const [exportError, setExportError] = useState<string | null>(null);
   const [copying, setCopying] = useState(false);
   const [copied, setCopied] = useState(false);
+  // B7-E — 胶囊切换与 ChatView 下拉同源：必须 await，失败才看得见；
+  // 胶囊/菜单的显示值始终来自 modelInfo.active，失败不会停在未生效档位。
+  const [modelError, setModelError] = useState<string | null>(null);
+  const handleSwitchModel = async (name: string) => {
+    setModelError(null);
+    try {
+      await onSwitchModel?.(name);
+    } catch (err) {
+      setModelError(describeError(err));
+    }
+  };
   const { theme, toggleTheme } = useTheme();
   const watcher = watcherState(currentRepo?.status);
   const moreActionsRef = useRef<HTMLButtonElement | null>(null);
@@ -430,6 +443,7 @@ export function TopBar({
         {/* v1.2.x — 全局模型热切换：胶囊显示当前 profile + 配置状态点，下拉即切
             （chat/evolve 的 LLM 调用即时生效）。 */}
         {currentRepo && (
+        <>
         <div className="relative shrink-0">
           <button
             type="button"
@@ -466,7 +480,7 @@ export function TopBar({
                     data-testid={`topbar-model-option-${p}`}
                     onClick={() => {
                       setModelMenuOpen(false);
-                      onSwitchModel?.(p);
+                      void handleSwitchModel(p);
                     }}
                     className={`flex w-full items-center justify-between gap-2 px-3 py-1.5 text-left text-xs hover:bg-subtle ${
                       p === modelInfo?.active ? 'text-accent' : 'text-muted'
@@ -486,6 +500,17 @@ export function TopBar({
             </>
           )}
         </div>
+        {modelError && (
+          <div
+            role="alert"
+            data-testid="topbar-model-error"
+            title={modelError}
+            className="max-w-44 shrink-0 truncate rounded-md border border-danger/40 bg-danger/10 px-2 py-1 text-micro text-danger"
+          >
+            {modelError}
+          </div>
+        )}
+        </>
         )}
         <PrivacyPill mode={llmMode} host={llmHost} />
         <button
