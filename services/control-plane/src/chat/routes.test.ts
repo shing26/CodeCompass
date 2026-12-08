@@ -397,6 +397,8 @@ describe('B9-E DELETE /api/chat/sessions/:id', () => {
   let url = '';
   let dstore: ChatStore;
   const dagents = new Map<string, ReActAgent>();
+  // Injected in-flight set: the deleted route must honour it (test seam).
+  const dactiveTurns = new Set<string>();
 
   beforeAll(async () => {
     const db = openDb(':memory:');
@@ -412,7 +414,8 @@ describe('B9-E DELETE /api/chat/sessions/:id', () => {
       } as unknown as ChatRuntime['llm'],
       mcp: { connected: false, toolCount: 0 } as unknown as ChatRuntime['mcp'],
       log: { write: () => {} } as unknown as ChatRuntime['log'],
-      agents: dagents
+      agents: dagents,
+      activeTurns: dactiveTurns
     };
     const app = express();
     app.use(express.json());
@@ -456,10 +459,10 @@ describe('B9-E DELETE /api/chat/sessions/:id', () => {
     expect(await messages.json()).toEqual({ error: 'unknown session', code: 'chat_session_not_found' });
   });
 
-  it('a session with a live agent → 409 chat_session_busy and nothing is deleted', async () => {
+  it('a session in the injected active-turn set → 409 chat_session_busy and nothing is deleted', async () => {
     dstore.createSession('busy1', 'repo-x', '在跑会话');
     dstore.addMessage('busy1', 'user', '在跑的问题');
-    dagents.set('busy1', {} as unknown as ReActAgent);
+    dactiveTurns.add('busy1');
 
     const res = await fetch(`${url}/api/chat/sessions/busy1`, { method: 'DELETE' });
     expect(res.status).toBe(409);
@@ -471,6 +474,69 @@ describe('B9-E DELETE /api/chat/sessions/:id', () => {
     expect(dstore.getSession('busy1')).toBeDefined();
     expect(dstore.getMessages('busy1').map((m) => m.content)).toEqual(['在跑的问题']);
 
-    dagents.delete('busy1');
+    dactiveTurns.delete('busy1');
+  });
+
+  it('an idle session whose agent is still pooled → 200 and deleted (pool is not busy)', async () => {
+    // Regression guard: the reused agent pool keeps an agent for the session
+    // after its turn ends; that alone must NOT block deletion.
+    dstore.createSession('pool1', 'repo-x', '池中会话');
+    dstore.addMessage('pool1', 'user', '池中的问题');
+    dagents.set('pool1', {} as unknown as ReActAgent);
+    expect(dactiveTurns.has('pool1')).toBe(false);
+    const before = (await (await fetch(`${url}/api/chat/sessions`)).json()) as {
+      sessions: Array<{ id: string }>;
+    };
+
+    const res = await fetch(`${url}/api/chat/sessions/pool1`, { method: 'DELETE' });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ ok: true });
+
+    const list = (await (await fetch(`${url}/api/chat/sessions`)).json()) as {
+      sessions: Array<{ id: string }>;
+    };
+    expect(list.sessions).toHaveLength(before.sessions.length - 1);
+    expect(list.sessions.map((s) => s.id)).not.toContain('pool1');
+    expect(dstore.getSession('pool1')).toBeUndefined();
+    expect(dstore.getMessages('pool1')).toEqual([]);
+
+    dagents.delete('pool1');
+  });
+
+  it('marks a session busy only while its turn is actually running', async () => {
+    dstore.createSession('live1', 'repo-x', '真实在途');
+    let release!: () => void;
+    dagents.set('live1', {
+      setSessionRepo: () => {},
+      seedHistory: () => {},
+      runSerialized: () =>
+        new Promise((resolve) => {
+          release = () =>
+            resolve({ answer: '完成', citations: [], steps: 1, fallback: false, turnId: 'live1:1' });
+        })
+    } as unknown as ReActAgent);
+    const controller = new AbortController();
+    const post = fetch(`${url}/api/chat/sessions/live1/messages`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ message: '跑一轮' }),
+      signal: controller.signal
+    });
+
+    // The POST marks the session in-flight before the turn starts.
+    await waitUntil(() => dactiveTurns.has('live1'));
+    const busy = await fetch(`${url}/api/chat/sessions/live1`, { method: 'DELETE' });
+    expect(busy.status).toBe(409);
+    expect(dstore.getSession('live1')).toBeDefined();
+
+    // Turn completion funnels through cleanupTurn and releases the flag.
+    release();
+    const streamed = await post;
+    await streamed.text();
+    await waitUntil(() => !dactiveTurns.has('live1'));
+    const ok = await fetch(`${url}/api/chat/sessions/live1`, { method: 'DELETE' });
+    expect(ok.status).toBe(200);
+    expect(dstore.getSession('live1')).toBeUndefined();
+    dagents.delete('live1');
   });
 });
