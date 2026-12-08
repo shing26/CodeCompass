@@ -67,25 +67,6 @@ describe('chat routes error contract (R3)', () => {
     expect(await res.json()).toEqual({ error: 'unknown session', code: 'chat_session_not_found' });
   });
 
-  it('DELETE a session removes it with its messages and its in-memory agent', async () => {
-    store.createSession('s-del', 'repo-x', '待删会话');
-    store.addMessage('s-del', 'user', '要删的问题');
-    agents.set('s-del', {} as ReActAgent);
-
-    const res = await fetch(`${baseUrl}/api/chat/sessions/s-del`, { method: 'DELETE' });
-    expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ ok: true });
-    expect(store.getSession('s-del')).toBeUndefined();
-    expect(store.getMessages('s-del')).toEqual([]);
-    expect(agents.has('s-del')).toBe(false);
-  });
-
-  it('DELETE an unknown session → 404 with chat_session_not_found', async () => {
-    const res = await fetch(`${baseUrl}/api/chat/sessions/nope`, { method: 'DELETE' });
-    expect(res.status).toBe(404);
-    expect(await res.json()).toEqual({ error: 'unknown session', code: 'chat_session_not_found' });
-  });
-
   it('POST empty message → 400 with chat_message_required', async () => {
     const res = await fetch(`${baseUrl}/api/chat/sessions/s1/messages`, {
       method: 'POST',
@@ -406,5 +387,156 @@ describe('v1.8 chat progress stream (ADR-0024)', () => {
     const firstHint = frames.find((f) => f.event === 'hint')!;
     expect(firstHint.payload.profilesAvailable).toBe(1);
     expect(firstHint.payload.profile).toBe('default');
+  });
+});
+
+// ---------- B9-E: DELETE /api/chat/sessions/:id ----------
+
+describe('B9-E DELETE /api/chat/sessions/:id', () => {
+  let srv: http.Server;
+  let url = '';
+  let dstore: ChatStore;
+  const dagents = new Map<string, ReActAgent>();
+  // Injected in-flight set: the deleted route must honour it (test seam).
+  const dactiveTurns = new Set<string>();
+
+  beforeAll(async () => {
+    const db = openDb(':memory:');
+    dstore = new ChatStore(db);
+    dstore.init();
+    const runtime: ChatRuntime = {
+      store: dstore,
+      llm: {
+        configured: () => true,
+        activeProfileName: 'default',
+        profileNames: ['default'],
+        switchTo: () => {}
+      } as unknown as ChatRuntime['llm'],
+      mcp: { connected: false, toolCount: 0 } as unknown as ChatRuntime['mcp'],
+      log: { write: () => {} } as unknown as ChatRuntime['log'],
+      agents: dagents,
+      activeTurns: dactiveTurns
+    };
+    const app = express();
+    app.use(express.json());
+    registerChatRoutes(app, runtime);
+    srv = http.createServer(app);
+    await new Promise<void>((resolve) => srv.listen(0, '127.0.0.1', resolve));
+    url = `http://127.0.0.1:${(srv.address() as AddressInfo).port}`;
+  });
+
+  afterAll(async () => {
+    await new Promise<void>((resolve) => srv.close(() => resolve()));
+  });
+
+  it('unknown id → 404 with chat_session_not_found', async () => {
+    const res = await fetch(`${url}/api/chat/sessions/nope`, { method: 'DELETE' });
+    expect(res.status).toBe(404);
+    expect(await res.json()).toEqual({ error: 'unknown session', code: 'chat_session_not_found' });
+  });
+
+  it('deletes an idle session → 200 {ok:true}; list drops it and messages 404', async () => {
+    dstore.createSession('del1', 'repo-x', '可删会话');
+    dstore.addMessage('del1', 'user', '问题');
+    dstore.addMessage('del1', 'assistant', '答案');
+    const before = (await (await fetch(`${url}/api/chat/sessions`)).json()) as {
+      sessions: Array<{ id: string }>;
+    };
+
+    const res = await fetch(`${url}/api/chat/sessions/del1`, { method: 'DELETE' });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ ok: true });
+
+    const list = (await (await fetch(`${url}/api/chat/sessions`)).json()) as {
+      sessions: Array<{ id: string }>;
+    };
+    expect(list.sessions).toHaveLength(before.sessions.length - 1);
+    expect(list.sessions.map((s) => s.id)).not.toContain('del1');
+    expect(dstore.getMessages('del1')).toEqual([]);
+
+    const messages = await fetch(`${url}/api/chat/sessions/del1/messages`);
+    expect(messages.status).toBe(404);
+    expect(await messages.json()).toEqual({ error: 'unknown session', code: 'chat_session_not_found' });
+  });
+
+  it('a session in the injected active-turn set → 409 chat_session_busy and nothing is deleted', async () => {
+    dstore.createSession('busy1', 'repo-x', '在跑会话');
+    dstore.addMessage('busy1', 'user', '在跑的问题');
+    dactiveTurns.add('busy1');
+
+    const res = await fetch(`${url}/api/chat/sessions/busy1`, { method: 'DELETE' });
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({
+      error: '该会话正在回答，稍后再删',
+      code: 'chat_session_busy'
+    });
+    // Still there, messages intact.
+    expect(dstore.getSession('busy1')).toBeDefined();
+    expect(dstore.getMessages('busy1').map((m) => m.content)).toEqual(['在跑的问题']);
+
+    dactiveTurns.delete('busy1');
+  });
+
+  it('an idle session whose agent is still pooled → 200 and deleted (pool is not busy)', async () => {
+    // Regression guard: the reused agent pool keeps an agent for the session
+    // after its turn ends; that alone must NOT block deletion.
+    dstore.createSession('pool1', 'repo-x', '池中会话');
+    dstore.addMessage('pool1', 'user', '池中的问题');
+    dagents.set('pool1', {} as unknown as ReActAgent);
+    expect(dactiveTurns.has('pool1')).toBe(false);
+    const before = (await (await fetch(`${url}/api/chat/sessions`)).json()) as {
+      sessions: Array<{ id: string }>;
+    };
+
+    const res = await fetch(`${url}/api/chat/sessions/pool1`, { method: 'DELETE' });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ ok: true });
+
+    const list = (await (await fetch(`${url}/api/chat/sessions`)).json()) as {
+      sessions: Array<{ id: string }>;
+    };
+    expect(list.sessions).toHaveLength(before.sessions.length - 1);
+    expect(list.sessions.map((s) => s.id)).not.toContain('pool1');
+    expect(dstore.getSession('pool1')).toBeUndefined();
+    expect(dstore.getMessages('pool1')).toEqual([]);
+
+    dagents.delete('pool1');
+  });
+
+  it('marks a session busy only while its turn is actually running', async () => {
+    dstore.createSession('live1', 'repo-x', '真实在途');
+    let release!: () => void;
+    dagents.set('live1', {
+      setSessionRepo: () => {},
+      seedHistory: () => {},
+      runSerialized: () =>
+        new Promise((resolve) => {
+          release = () =>
+            resolve({ answer: '完成', citations: [], steps: 1, fallback: false, turnId: 'live1:1' });
+        })
+    } as unknown as ReActAgent);
+    const controller = new AbortController();
+    const post = fetch(`${url}/api/chat/sessions/live1/messages`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ message: '跑一轮' }),
+      signal: controller.signal
+    });
+
+    // The POST marks the session in-flight before the turn starts.
+    await waitUntil(() => dactiveTurns.has('live1'));
+    const busy = await fetch(`${url}/api/chat/sessions/live1`, { method: 'DELETE' });
+    expect(busy.status).toBe(409);
+    expect(dstore.getSession('live1')).toBeDefined();
+
+    // Turn completion funnels through cleanupTurn and releases the flag.
+    release();
+    const streamed = await post;
+    await streamed.text();
+    await waitUntil(() => !dactiveTurns.has('live1'));
+    const ok = await fetch(`${url}/api/chat/sessions/live1`, { method: 'DELETE' });
+    expect(ok.status).toBe(200);
+    expect(dstore.getSession('live1')).toBeUndefined();
+    dagents.delete('live1');
   });
 });

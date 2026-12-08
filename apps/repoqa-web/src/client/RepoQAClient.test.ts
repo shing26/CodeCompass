@@ -714,29 +714,30 @@ describe('ChatMergeClient terminal-event authority (ADR-0024)', () => {
   });
 });
 
-describe('ChatMergeClient.deleteSession (§3 session lifecycle)', () => {
-  it('sends DELETE to the encoded session URL and resolves on 200', async () => {
-    const fetcher = vi.fn().mockResolvedValue(
-      new Response(JSON.stringify({ ok: true }), { status: 200 })
-    );
+// ---------- B9-E: chat session deletion ----------
+
+describe('B9-E ChatMergeClient.deleteSession', () => {
+  it('resolves without throwing on a 2xx response', async () => {
+    const fetcher = vi.fn(async () => new Response(JSON.stringify({ ok: true }), { status: 200 }));
     const client = new ChatMergeClient('http://x', fetcher as unknown as typeof fetch);
-    await expect(client.deleteSession('s 1')).resolves.toBeUndefined();
-    expect(fetcher).toHaveBeenCalledWith('http://x/api/chat/sessions/s%201', {
-      method: 'DELETE'
-    });
+    await expect(client.deleteSession('s1')).resolves.toBeUndefined();
+    expect(fetcher).toHaveBeenCalledWith('http://x/api/chat/sessions/s1', { method: 'DELETE' });
   });
 
-  it('propagates the stable code and status on 404', async () => {
-    const fetcher = vi.fn().mockResolvedValue(
-      new Response(JSON.stringify({ error: 'unknown session', code: 'chat_session_not_found' }), {
-        status: 404
-      })
+  it('throws ApiError carrying the server code on non-2xx', async () => {
+    const fetcher = vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({ error: '该会话正在回答，稍后再删', code: 'chat_session_busy' }),
+          { status: 409 }
+        )
     );
     const client = new ChatMergeClient('http://x', fetcher as unknown as typeof fetch);
-    await expect(client.deleteSession('gone')).rejects.toMatchObject({
+    await expect(client.deleteSession('s1')).rejects.toMatchObject({
       name: 'ApiError',
-      code: 'chat_session_not_found',
-      status: 404
+      code: 'chat_session_busy',
+      status: 409,
+      message: '该会话正在回答，稍后再删'
     });
   });
 });

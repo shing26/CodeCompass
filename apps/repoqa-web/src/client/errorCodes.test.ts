@@ -69,6 +69,7 @@ describe('v0.27-B R3: error code contract (frontend)', () => {
     // v1.4：30 → 34（示例项目 + 片段分析四面：sample_import_failed /
     // snippet_required / snippet_too_large / snippet_parse_failed）。
     // v1.8：34 → 35（ADR-0024 模型硬超时 chat_llm_timeout）。
-    expect(copyKeys).toHaveLength(35);
+    // B9-E：35 → 36（删除会话撞在途回答 chat_session_busy）。
+    expect(copyKeys).toHaveLength(36);
   });
 });

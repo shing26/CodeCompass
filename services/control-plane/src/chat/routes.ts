@@ -45,8 +45,13 @@ export interface ChatRuntime {
   llm: LlmManager;
   mcp: InProcessMcpClient;
   log: SessionLogger;
-  /** Per-session ReAct pool (增量 4 会话隔离: one agent = one conversation). */
+  /** Per-session ReAct pool (增量 4 会话隔离: one agent = one conversation).
+   *  Pool membership is NOT a busy signal — agents are reused across turns. */
   agents: Map<string, ReActAgent>;
+  /** B9-E — sessions with a turn currently running. Shared by POST (add on
+   *  turn start, delete in cleanupTurn) and DELETE (409 while present).
+   *  Optional test seam; when omitted the routes create their own instance. */
+  activeTurns?: Set<string>;
   /** Test seam. */
   fetchImpl?: typeof fetch;
   /** ADR-0024 — 计时参数覆盖（测试用）。 */
@@ -57,6 +62,10 @@ const wantsJson = (req: express.Request): boolean =>
   (req.headers['content-type'] ?? '').includes('application/json');
 
 export function registerChatRoutes(app: express.Express, chat: ChatRuntime): void {
+  // B9-E — one in-flight set for this router instance: POST marks a session
+  // busy for the duration of its turn, DELETE refuses while it is marked.
+  const activeTurns = chat.activeTurns ?? new Set<string>();
+
   app.get('/api/chat/status', (_req, res) => {
     res.json({
       llm: chat.llm.configured() ? chat.llm.activeProfileName : null,
@@ -112,14 +121,17 @@ export function registerChatRoutes(app: express.Express, chat: ChatRuntime): voi
   });
 
   app.delete('/api/chat/sessions/:id', (req, res) => {
-    const sessionId = String(req.params.id);
+    const sessionId = req.params.id;
     if (!chat.store.getSession(sessionId)) {
       return res.status(404).json({ error: 'unknown session', code: 'chat_session_not_found' });
     }
-    // Drop the in-memory agent too — a deleted conversation must not be resumed
-    // with its old history. A turn already streaming cannot persist afterwards:
-    // ChatStore.addMessage drops writes for a session that no longer exists.
-    chat.agents.delete(sessionId);
+    // B9-E — a session with a running turn must not be deleted mid-turn: the
+    // open stream would keep writing into rows that no longer exist. Return
+    // the stable busy code and leave every row untouched. Busy means an
+    // ACTIVE turn (activeTurns), not mere presence in the reused agent pool.
+    if (activeTurns.has(sessionId)) {
+      return res.status(409).json({ error: '该会话正在回答，稍后再删', code: 'chat_session_busy' });
+    }
     chat.store.deleteSession(sessionId);
     res.json({ ok: true });
   });
@@ -186,6 +198,9 @@ export function registerChatRoutes(app: express.Express, chat: ChatRuntime): voi
       }
     };
     function cleanupTurn() {
+      // B9-E — single exit for the busy flag: close, write failure, success
+      // and catch all funnel here (delete is idempotent).
+      activeTurns.delete(sessionId);
       if (heartbeatTimer) clearInterval(heartbeatTimer);
       if (slowTimer) clearTimeout(slowTimer);
       if (verySlowTimer) clearTimeout(verySlowTimer);
@@ -247,6 +262,9 @@ export function registerChatRoutes(app: express.Express, chat: ChatRuntime): voi
       chat.store.renameSession(sessionId, message.slice(0, 40) + (message.length > 40 ? '…' : ''));
     }
     let assistantSaved = false;
+    // B9-E — validation passed and the turn is about to run: mark it busy
+    // for DELETE. cleanupTurn clears this on every terminal path.
+    activeTurns.add(sessionId);
 
     try {
       let agent = chat.agents.get(sessionId);

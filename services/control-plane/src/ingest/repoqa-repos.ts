@@ -622,6 +622,17 @@ export class RepoQARepos {
       .run(dirs.length > 0 ? JSON.stringify(dirs) : null, new Date().toISOString(), repoId);
   }
 
+  /** B9-E — chat tables exist only after ChatStore.init; guard repo teardown
+   * for databases/contexts that never opened the chat surface. */
+  private hasChatTables(): boolean {
+    const row = this.db
+      .prepare(
+        "SELECT COUNT(*) AS n FROM sqlite_master WHERE type = 'table' AND name IN ('chat_sessions', 'chat_messages')"
+      )
+      .get() as { n: number };
+    return row.n === 2;
+  }
+
   clearRepoData(repoId: string): void {
     const tx = this.db.transaction(() => {
       this.db.prepare('DELETE FROM repo_symbols WHERE repo_id = ?').run(repoId);
@@ -632,25 +643,14 @@ export class RepoQARepos {
     tx();
   }
 
-  /** chat 表只在 server / chat REPL 路径由 ChatStore.init() 建出；CLI/MCP
-   * 纯索引场景没有它们，级联前必须先探测，不能假设表存在。 */
-  private tableExists(name: string): boolean {
-    const row = this.db
-      .prepare("SELECT 1 AS ok FROM sqlite_master WHERE type = 'table' AND name = ?")
-      .get(name) as { ok?: number } | undefined;
-    return row?.ok === 1;
-  }
-
   deleteRepo(repoId: string): void {
-    const hasChatTables =
-      this.tableExists('chat_sessions') && this.tableExists('chat_messages');
     const tx = this.db.transaction(() => {
-      this.db.prepare('DELETE FROM repoqa_events WHERE repo_id = ?').run(repoId);
-      // Issue 25 / Ticket 03: artifact cards die with the repo (HTTP DELETE and
-      // MCP codecompass_remove_repo both funnel through this transaction).
-      this.db.prepare('DELETE FROM workbench_cards WHERE repo_id = ?').run(repoId);
-      // 会话属于仓库：删仓库时消息与会话一并清理，避免不可见的孤儿数据堆积。
-      if (hasChatTables) {
+      // B9-E — conversations belong to the repo they were opened on: purge
+      // their messages first, then the sessions, INSIDE the same transaction
+      // as the index teardown (no dangling sessions, no orphaned messages).
+      // The chat tables are created by ChatStore.init (not the base schema),
+      // so callers on a database that never opened chat skip the guard.
+      if (this.hasChatTables()) {
         this.db
           .prepare(
             'DELETE FROM chat_messages WHERE session_id IN (SELECT id FROM chat_sessions WHERE repo_id = ?)'
@@ -658,6 +658,10 @@ export class RepoQARepos {
           .run(repoId);
         this.db.prepare('DELETE FROM chat_sessions WHERE repo_id = ?').run(repoId);
       }
+      this.db.prepare('DELETE FROM repoqa_events WHERE repo_id = ?').run(repoId);
+      // Issue 25 / Ticket 03: artifact cards die with the repo (HTTP DELETE and
+      // MCP codecompass_remove_repo both funnel through this transaction).
+      this.db.prepare('DELETE FROM workbench_cards WHERE repo_id = ?').run(repoId);
       this.db.prepare('DELETE FROM repo_symbols WHERE repo_id = ?').run(repoId);
       this.deleteChunkRows(repoId);
       this.db.prepare('DELETE FROM repo_files WHERE repo_id = ?').run(repoId);

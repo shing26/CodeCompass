@@ -107,6 +107,20 @@ export class ChatStore {
     this.db.prepare('UPDATE chat_sessions SET title = ? WHERE id = ?').run(title, id);
   }
 
+  /**
+   * B9-E — delete one conversation atomically: messages first, then the
+   * session row, in one transaction so a session can never be left behind
+   * with orphaned messages. Returns false when the session did not exist.
+   */
+  deleteSession(id: string): boolean {
+    const tx = this.db.transaction(() => {
+      this.db.prepare('DELETE FROM chat_messages WHERE session_id = ?').run(id);
+      const info = this.db.prepare('DELETE FROM chat_sessions WHERE id = ?').run(id);
+      return info.changes > 0;
+    });
+    return tx();
+  }
+
   listSessions(): SessionRow[] {
     // rowid tiebreak keeps insertion order when two sessions share a timestamp
     // (CI lesson: ubuntu runners create rows within the same millisecond).
@@ -117,22 +131,7 @@ export class ChatStore {
     ).map(mapSession);
   }
 
-  /**
-   * Explicit user delete: drop the conversation and every message it owns in
-   * one transaction. Returns whether a session row existed.
-   */
-  deleteSession(id: string): boolean {
-    const tx = this.db.transaction(() => {
-      this.db.prepare('DELETE FROM chat_messages WHERE session_id = ?').run(id);
-      return this.db.prepare('DELETE FROM chat_sessions WHERE id = ?').run(id).changes > 0;
-    });
-    return tx();
-  }
-
   addMessage(sessionId: string, role: 'user' | 'assistant', content: string, citations?: unknown): void {
-    // A turn that outlives an explicit session delete must not resurrect rows:
-    // the messages table has no FK, so guard the write at the store boundary.
-    if (!this.getSession(sessionId)) return;
     this.db
       .prepare('INSERT INTO chat_messages (session_id, role, content, citations, created_at) VALUES (?, ?, ?, ?, ?)')
       .run(

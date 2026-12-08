@@ -1069,7 +1069,11 @@ export class ChatMergeClient {
     return body.session;
   }
 
-  /** Explicit user delete: removes the session and its messages server-side. */
+  /**
+   * B9-E — delete a session and all of its messages. Non-2xx carries the
+   * server's stable code (chat_session_not_found / chat_session_busy) so the
+   * view can render actionable guidance instead of a bare status.
+   */
   async deleteSession(sessionId: string): Promise<void> {
     const res = await this.fetcher(
       `${this.baseUrl}/api/chat/sessions/${encodeURIComponent(sessionId)}`,
@@ -1078,7 +1082,7 @@ export class ChatMergeClient {
     if (!res.ok) {
       const body = (await res.json().catch(() => ({}))) as { error?: string; code?: string };
       throw new ApiError(
-        body.error ?? `deleteSession failed: HTTP ${res.status}`,
+        body.error ?? `HTTP ${res.status}`,
         typeof body.code === 'string' ? body.code : undefined,
         res.status
       );

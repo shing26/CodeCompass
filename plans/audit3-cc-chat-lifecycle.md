@@ -143,4 +143,20 @@ $ npm run build                              # exit 0
   4. 导入失败重试期间进度区读同一目标旧行计数（仍只认本次目标 id，未违反 AC5）。
 - 最终 `git status --short`：15 个 M + `?? plans/audit3-cc-chat-lifecycle.md`；HEAD 仍为 `4678d9b`。
 
+---
+
+## 合并 master 的范围调整（2026-12-08，PR #24 先行）
+
+开 PR #23 后 `origin/master` 前进了 4 个提交（`4625dd4` 合并 PR #24 / B9-E）。核对确认 PR #24 已等价落地 #3：`DELETE /api/chat/sessions/:id`（含在途轮次 409 `chat_session_busy`）、`deleteSession` 事务、`deleteRepo` 级联 chat 表、`ChatView` 删除确认 + 标题刷新 + 列表同步；并用 `activeTurns` 跟踪在途轮次，比本分支的 `addMessage` 存在性守卫更完整。
+
+合并 `origin/master` 的裁决：**#3 涉及文件一律采用 master 版本**（routes/store/store.test/routes.test/chat.test/RepoQAClient(.test)/ChatView(.test)/repoqa-repos(.test)），本分支最终相对 master 的增量只剩 **#4（5 个文件）+ 本契约文件**。上文 #3 实施记录保留为过程记录，不再对应本 PR 的最终 diff。
+
+合并后重跑门禁（Node v24.15.0）：
+- `npm run typecheck` — exit 0
+- `npm run test --prefix services/control-plane` — exit 0，74 files / 957 tests
+- `npm run test:web` — exit 0，43 files / 529 tests
+- `npm run build` — exit 0
+- 最终 `git diff --stat origin/master`：`App.tsx`、`ImportRepoModal.tsx`、`ImportRepoModal.test.tsx`、`TopBar.tsx`、`TopBar.test.tsx`、本文件，共 6 个文件。
+
+
 

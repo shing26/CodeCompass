@@ -4,6 +4,7 @@ import remarkGfm from 'remark-gfm';
 import type { RepoQAClient, ChatCitation, ChatTurnResult, ChatPlanCard } from '../client/RepoQAClient';
 import { describeError } from '../client/errorCodes';
 import { PlanCardView } from './PlanCardView';
+import { ConfirmDialog } from './ConfirmDialog';
 import type { ChatHintEvent, ChatProgressEvent } from '../../../../packages/contracts/src/index';
 
 /** 改造 3：快捷交互卡片——标题 + 副标题（意图），点击直发请求。 */
@@ -314,10 +315,12 @@ export function ChatView(props: {
   const [input, setInput] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // B9-E — session deletion runs through the in-app ConfirmDialog (native
+  // confirm is swallowed by some hosts; see ConfirmDialog.tsx).
+  const [pendingDelete, setPendingDelete] = useState<ChatSessionInfo | null>(null);
+  const [deleting, setDeleting] = useState(false);
   // v0.27-UI ticket 01: 375px 会话侧栏 off-canvas（模式对齐 App 全局 Sidebar 抽屉）。
   const [sideOpen, setSideOpen] = useState(false);
-  /** 待确认删除的会话 id（应用内二次确认，不用原生 dialog）。 */
-  const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const taRef = useRef<HTMLTextAreaElement>(null);
 
@@ -374,17 +377,17 @@ export function ChatView(props: {
     onDraftConsumed?.();
   }, [initialDraft, onDraftConsumed]);
 
-  const refreshSessions = useCallback(() => {
-    chatClient
-      .listSessions()
-      .then((all) => {
-        const mine = all.filter((s) => s.repoId === repoId);
-        setSessions(mine);
-        // 服务端在首条消息时会话改名——同步回 activeSession，否则头部标题
-        // 要等切会话/刷新页面才更新（会话生命周期 §3）。
-        setActiveSession((prev) => (prev ? mine.find((s) => s.id === prev.id) ?? prev : prev));
-      })
-      .catch(() => {});
+  // B9-E — returns the refreshed list (repo-scoped) so callers can sync
+  // `activeSession` from the server's post-turn title upgrade in one hop.
+  const refreshSessions = useCallback(async (): Promise<ChatSessionInfo[]> => {
+    try {
+      const all = await chatClient.listSessions();
+      const mine = all.filter((s) => s.repoId === repoId);
+      setSessions(mine);
+      return mine;
+    } catch {
+      return [];
+    }
   }, [chatClient, repoId]);
 
   useEffect(() => {
@@ -448,40 +451,39 @@ export function ChatView(props: {
     setError(null);
     try {
       const session = await chatClient.createSession(repoId);
-      refreshSessions();
-      setActiveSession(session);
+      // B9-E — adopt the server's freshly listed row (createSession's title
+      // may already have been upgraded server-side) instead of the POST echo.
+      const list = await refreshSessions();
+      setActiveSession(list.find((s) => s.id === session.id) ?? session);
       setEntries([]);
     } catch (e) {
       setError(describeError(e));
     }
   }, [chatClient, repoId, refreshSessions]);
 
-  /** 会话生命周期 §3：删除入口走应用内二次确认；删的是当前会话时回到新会话态。 */
-  const requestDeleteSession = useCallback((session: ChatSessionInfo) => {
+  /** B9-E — confirm handler for the sidebar delete dialog. */
+  const confirmDelete = useCallback(async () => {
+    const target = pendingDelete;
+    if (!target) return;
+    setDeleting(true);
     setError(null);
-    setPendingDeleteId(session.id);
-  }, []);
-
-  const cancelDeleteSession = useCallback(() => setPendingDeleteId(null), []);
-
-  const confirmDeleteSession = useCallback(
-    async (session: ChatSessionInfo) => {
-      setPendingDeleteId(null);
-      try {
-        await chatClient.deleteSession(session.id);
-        const wasActive = activeSession?.id === session.id;
-        setSessions((prev) => prev.filter((s) => s.id !== session.id));
-        if (wasActive) {
-          setActiveSession(null);
-          setEntries([]);
-        }
-        refreshSessions();
-      } catch (e) {
-        setError(describeError(e));
+    try {
+      await chatClient.deleteSession(target.id);
+      setPendingDelete(null);
+      await refreshSessions();
+      if (activeSession?.id === target.id) {
+        setActiveSession(null);
+        setEntries([]);
       }
-    },
-    [activeSession, chatClient, refreshSessions]
-  );
+    } catch (e) {
+      // 409 chat_session_busy / 404: keep the row in the list, surface the
+      // server's guidance (never treat a refusal as a successful delete).
+      setPendingDelete(null);
+      setError(describeError(e));
+    } finally {
+      setDeleting(false);
+    }
+  }, [pendingDelete, chatClient, refreshSessions, activeSession]);
 
   /**
    * design-c2 — 一轮发送的公共路径：首次发送与失败重试共用。
@@ -537,9 +539,10 @@ export function ChatView(props: {
         }
 
         if (!session) {
-          session = await chatClient.createSession(repoId);
-          refreshSessions();
-          setActiveSession(session);
+          const createdSession = await chatClient.createSession(repoId);
+          session = createdSession;
+          const created = await refreshSessions();
+          setActiveSession(created.find((s) => s.id === createdSession.id) ?? createdSession);
         }
 
         const done = await onSend(message, {
@@ -633,8 +636,18 @@ export function ChatView(props: {
         setProgressLine(null);
         setSlowHint(null);
         abortRef.current = null;
-        // 首条消息会触发服务端改名——轮次一结束就同步列表与头部标题。
-        refreshSessions();
+        // B9-E — the server upgrades a 未命名会话 title when the first message
+        // lands (CM-03); refresh once at the terminal state (success, failure
+        // or user stop) and adopt the same session's upgraded row. This never
+        // touches `entries`, so in-flight content is not clobbered.
+        const turnSessionId = session?.id;
+        if (turnSessionId) {
+          const list = await refreshSessions();
+          const fresh = list.find((s) => s.id === turnSessionId);
+          if (fresh) {
+            setActiveSession((current) => (current && current.id === turnSessionId ? fresh : current));
+          }
+        }
       }
     },
     [activeSession, busy, chatClient, onSend, refreshSessions, repoId]
@@ -694,60 +707,28 @@ export function ChatView(props: {
         </div>
         <div className="chat-sessions flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto" data-testid="chat-session-list">
           {sessions.map((s) => (
-            <Fragment key={s.id}>
-              <div
-                className={`chat-session-row flex items-center gap-1 rounded-md ${
-                  activeSession?.id === s.id ? 'bg-accent/10' : ''
+            <div key={s.id} className="chat-session-row flex items-center gap-1">
+              <button
+                className={`chat-session min-w-0 flex-1 truncate rounded-md px-2 py-1.5 text-left text-xs hover:bg-subtle hover:text-ink ${
+                  activeSession?.id === s.id ? 'active bg-accent/10 text-accent' : 'text-muted'
                 }`}
+                onClick={() => openSession(s)}
+                title={s.createdAt}
               >
-                <button
-                  className={`chat-session min-w-0 flex-1 truncate rounded-md px-2 py-1.5 text-left text-xs hover:bg-subtle hover:text-ink ${
-                    activeSession?.id === s.id ? 'active text-accent' : 'text-muted'
-                  }`}
-                  onClick={() => openSession(s)}
-                  title={s.createdAt}
-                >
-                  {s.title}
-                </button>
-                <button
-                  type="button"
-                  className="chat-session-delete shrink-0 rounded px-1 text-xs text-muted hover:bg-danger/10 hover:text-danger disabled:cursor-not-allowed disabled:opacity-40"
-                  data-testid={`chat-delete-session-${s.id}`}
-                  aria-label={`删除会话 ${s.title}`}
-                  title={busy && activeSession?.id === s.id ? '本轮回答中，先停止再删除' : '删除这个会话（不可撤销）'}
-                  onClick={() => requestDeleteSession(s)}
-                  disabled={busy && activeSession?.id === s.id}
-                >
-                  ×
-                </button>
-              </div>
-              {pendingDeleteId === s.id && (
-                <div
-                  className="chat-delete-confirm flex items-center justify-between gap-1 rounded-md border border-danger/40 bg-danger/10 px-2 py-1 text-xs text-danger"
-                  data-testid="chat-delete-confirm"
-                >
-                  <span className="min-w-0 truncate">删除「{s.title}」？</span>
-                  <div className="flex shrink-0 items-center gap-1">
-                    <button
-                      type="button"
-                      className="rounded border border-danger/40 px-1.5 py-0.5 font-medium hover:bg-danger/10"
-                      data-testid="chat-delete-confirm-yes"
-                      onClick={() => void confirmDeleteSession(s)}
-                    >
-                      删除
-                    </button>
-                    <button
-                      type="button"
-                      className="rounded border border-line px-1.5 py-0.5 text-muted hover:text-ink"
-                      data-testid="chat-delete-cancel"
-                      onClick={cancelDeleteSession}
-                    >
-                      取消
-                    </button>
-                  </div>
-                </div>
-              )}
-            </Fragment>
+                {s.title}
+              </button>
+              <button
+                type="button"
+                className="chat-session-delete shrink-0 rounded-md px-1.5 py-1.5 text-xs text-muted hover:bg-subtle hover:text-danger disabled:opacity-50"
+                data-testid={`chat-session-delete-${s.id}`}
+                aria-label={`删除会话「${s.title}」`}
+                title="删除会话"
+                onClick={() => setPendingDelete(s)}
+                disabled={busy}
+              >
+                ×
+              </button>
+            </div>
           ))}
           {sessions.length === 0 && <div className="chat-hint text-xs text-muted">暂无本仓库会话</div>}
         </div>
@@ -977,6 +958,16 @@ export function ChatView(props: {
           )}
         </div>
       </div>
+      {/* B9-E — per-session delete confirmation (in-app dialog, never window.confirm). */}
+      <ConfirmDialog
+        open={pendingDelete !== null}
+        title={`删除会话「${pendingDelete?.title ?? ''}」？`}
+        body="会话与其中的全部消息将被永久删除，无法恢复。"
+        confirmLabel="删除会话"
+        busy={deleting}
+        onConfirm={() => void confirmDelete()}
+        onCancel={() => setPendingDelete(null)}
+      />
     </div>
   );
 }
