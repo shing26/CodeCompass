@@ -316,6 +316,8 @@ export function ChatView(props: {
   const [error, setError] = useState<string | null>(null);
   // v0.27-UI ticket 01: 375px 会话侧栏 off-canvas（模式对齐 App 全局 Sidebar 抽屉）。
   const [sideOpen, setSideOpen] = useState(false);
+  /** 待确认删除的会话 id（应用内二次确认，不用原生 dialog）。 */
+  const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const taRef = useRef<HTMLTextAreaElement>(null);
 
@@ -375,7 +377,13 @@ export function ChatView(props: {
   const refreshSessions = useCallback(() => {
     chatClient
       .listSessions()
-      .then((all) => setSessions(all.filter((s) => s.repoId === repoId)))
+      .then((all) => {
+        const mine = all.filter((s) => s.repoId === repoId);
+        setSessions(mine);
+        // 服务端在首条消息时会话改名——同步回 activeSession，否则头部标题
+        // 要等切会话/刷新页面才更新（会话生命周期 §3）。
+        setActiveSession((prev) => (prev ? mine.find((s) => s.id === prev.id) ?? prev : prev));
+      })
       .catch(() => {});
   }, [chatClient, repoId]);
 
@@ -447,6 +455,33 @@ export function ChatView(props: {
       setError(describeError(e));
     }
   }, [chatClient, repoId, refreshSessions]);
+
+  /** 会话生命周期 §3：删除入口走应用内二次确认；删的是当前会话时回到新会话态。 */
+  const requestDeleteSession = useCallback((session: ChatSessionInfo) => {
+    setError(null);
+    setPendingDeleteId(session.id);
+  }, []);
+
+  const cancelDeleteSession = useCallback(() => setPendingDeleteId(null), []);
+
+  const confirmDeleteSession = useCallback(
+    async (session: ChatSessionInfo) => {
+      setPendingDeleteId(null);
+      try {
+        await chatClient.deleteSession(session.id);
+        const wasActive = activeSession?.id === session.id;
+        setSessions((prev) => prev.filter((s) => s.id !== session.id));
+        if (wasActive) {
+          setActiveSession(null);
+          setEntries([]);
+        }
+        refreshSessions();
+      } catch (e) {
+        setError(describeError(e));
+      }
+    },
+    [activeSession, chatClient, refreshSessions]
+  );
 
   /**
    * design-c2 — 一轮发送的公共路径：首次发送与失败重试共用。
@@ -598,6 +633,8 @@ export function ChatView(props: {
         setProgressLine(null);
         setSlowHint(null);
         abortRef.current = null;
+        // 首条消息会触发服务端改名——轮次一结束就同步列表与头部标题。
+        refreshSessions();
       }
     },
     [activeSession, busy, chatClient, onSend, refreshSessions, repoId]
@@ -657,16 +694,60 @@ export function ChatView(props: {
         </div>
         <div className="chat-sessions flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto" data-testid="chat-session-list">
           {sessions.map((s) => (
-            <button
-              key={s.id}
-              className={`chat-session truncate rounded-md px-2 py-1.5 text-left text-xs hover:bg-subtle hover:text-ink ${
-                activeSession?.id === s.id ? 'active bg-accent/10 text-accent' : 'text-muted'
-              }`}
-              onClick={() => openSession(s)}
-              title={s.createdAt}
-            >
-              {s.title}
-            </button>
+            <Fragment key={s.id}>
+              <div
+                className={`chat-session-row flex items-center gap-1 rounded-md ${
+                  activeSession?.id === s.id ? 'bg-accent/10' : ''
+                }`}
+              >
+                <button
+                  className={`chat-session min-w-0 flex-1 truncate rounded-md px-2 py-1.5 text-left text-xs hover:bg-subtle hover:text-ink ${
+                    activeSession?.id === s.id ? 'active text-accent' : 'text-muted'
+                  }`}
+                  onClick={() => openSession(s)}
+                  title={s.createdAt}
+                >
+                  {s.title}
+                </button>
+                <button
+                  type="button"
+                  className="chat-session-delete shrink-0 rounded px-1 text-xs text-muted hover:bg-danger/10 hover:text-danger disabled:cursor-not-allowed disabled:opacity-40"
+                  data-testid={`chat-delete-session-${s.id}`}
+                  aria-label={`删除会话 ${s.title}`}
+                  title={busy && activeSession?.id === s.id ? '本轮回答中，先停止再删除' : '删除这个会话（不可撤销）'}
+                  onClick={() => requestDeleteSession(s)}
+                  disabled={busy && activeSession?.id === s.id}
+                >
+                  ×
+                </button>
+              </div>
+              {pendingDeleteId === s.id && (
+                <div
+                  className="chat-delete-confirm flex items-center justify-between gap-1 rounded-md border border-danger/40 bg-danger/10 px-2 py-1 text-xs text-danger"
+                  data-testid="chat-delete-confirm"
+                >
+                  <span className="min-w-0 truncate">删除「{s.title}」？</span>
+                  <div className="flex shrink-0 items-center gap-1">
+                    <button
+                      type="button"
+                      className="rounded border border-danger/40 px-1.5 py-0.5 font-medium hover:bg-danger/10"
+                      data-testid="chat-delete-confirm-yes"
+                      onClick={() => void confirmDeleteSession(s)}
+                    >
+                      删除
+                    </button>
+                    <button
+                      type="button"
+                      className="rounded border border-line px-1.5 py-0.5 text-muted hover:text-ink"
+                      data-testid="chat-delete-cancel"
+                      onClick={cancelDeleteSession}
+                    >
+                      取消
+                    </button>
+                  </div>
+                </div>
+              )}
+            </Fragment>
           ))}
           {sessions.length === 0 && <div className="chat-hint text-xs text-muted">暂无本仓库会话</div>}
         </div>

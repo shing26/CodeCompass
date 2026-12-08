@@ -67,6 +67,25 @@ describe('chat routes error contract (R3)', () => {
     expect(await res.json()).toEqual({ error: 'unknown session', code: 'chat_session_not_found' });
   });
 
+  it('DELETE a session removes it with its messages and its in-memory agent', async () => {
+    store.createSession('s-del', 'repo-x', '待删会话');
+    store.addMessage('s-del', 'user', '要删的问题');
+    agents.set('s-del', {} as ReActAgent);
+
+    const res = await fetch(`${baseUrl}/api/chat/sessions/s-del`, { method: 'DELETE' });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ ok: true });
+    expect(store.getSession('s-del')).toBeUndefined();
+    expect(store.getMessages('s-del')).toEqual([]);
+    expect(agents.has('s-del')).toBe(false);
+  });
+
+  it('DELETE an unknown session → 404 with chat_session_not_found', async () => {
+    const res = await fetch(`${baseUrl}/api/chat/sessions/nope`, { method: 'DELETE' });
+    expect(res.status).toBe(404);
+    expect(await res.json()).toEqual({ error: 'unknown session', code: 'chat_session_not_found' });
+  });
+
   it('POST empty message → 400 with chat_message_required', async () => {
     const res = await fetch(`${baseUrl}/api/chat/sessions/s1/messages`, {
       method: 'POST',

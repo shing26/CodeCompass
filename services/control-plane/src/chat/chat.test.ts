@@ -217,6 +217,24 @@ describe('ChatStore (engine db tables)', () => {
     expect(() => store.init()).not.toThrow();
     expect(store.listSessions()).toHaveLength(2);
   });
+
+  it('deleteSession removes the conversation and every message it owns', () => {
+    store.createSession('s3', 'repo-3', '会话 C');
+    store.addMessage('s3', 'user', '待删问题');
+    expect(store.deleteSession('s3')).toBe(true);
+    expect(store.getSession('s3')).toBeUndefined();
+    expect(store.getMessages('s3')).toEqual([]);
+    // second delete is a no-op, not an error
+    expect(store.deleteSession('s3')).toBe(false);
+  });
+
+  it('addMessage after an explicit session delete cannot resurrect orphan rows', () => {
+    store.createSession('s4', 'repo-4', '会话 D');
+    store.deleteSession('s4');
+    store.addMessage('s4', 'assistant', '迟到的完整回答');
+    expect(store.getMessages('s4')).toEqual([]);
+    expect(store.listSessions().some((s) => s.id === 's4')).toBe(false);
+  });
 });
 
 // ---------- agent ----------

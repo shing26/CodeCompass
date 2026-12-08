@@ -111,6 +111,19 @@ export function registerChatRoutes(app: express.Express, chat: ChatRuntime): voi
     res.json({ ok: true });
   });
 
+  app.delete('/api/chat/sessions/:id', (req, res) => {
+    const sessionId = String(req.params.id);
+    if (!chat.store.getSession(sessionId)) {
+      return res.status(404).json({ error: 'unknown session', code: 'chat_session_not_found' });
+    }
+    // Drop the in-memory agent too — a deleted conversation must not be resumed
+    // with its old history. A turn already streaming cannot persist afterwards:
+    // ChatStore.addMessage drops writes for a session that no longer exists.
+    chat.agents.delete(sessionId);
+    chat.store.deleteSession(sessionId);
+    res.json({ ok: true });
+  });
+
   app.get('/api/chat/sessions/:id/messages', (req, res) => {
     const session = chat.store.getSession(req.params.id);
     if (!session) return res.status(404).json({ error: 'unknown session', code: 'chat_session_not_found' });

@@ -34,6 +34,7 @@ function makeChatClient(overrides: Partial<RepoQAClient['chat']> = {}): RepoQACl
       fallback: false
     }),
     switchModel: vi.fn().mockResolvedValue(undefined),
+    deleteSession: vi.fn().mockResolvedValue(undefined),
     modelInfo: vi.fn().mockResolvedValue({ profiles: ['default'], active: 'default', configured: true })
   };
   return { ...defaults, ...overrides } as unknown as RepoQAClient['chat'];
@@ -174,6 +175,102 @@ describe('ChatView (chat-merge Q4)', () => {
     await waitFor(() => expect(screen.getByTestId('chat-new-session')).toBeInTheDocument());
     await user.click(screen.getByTestId('chat-new-session'));
     await waitFor(() => expect(chatClient.createSession).toHaveBeenCalledWith('repo-1'));
+  });
+});
+
+describe('ChatView session lifecycle (§3)', () => {
+  const session = {
+    id: 'chat-s1',
+    repoId: 'repo-1',
+    title: '会话 A',
+    createdAt: '2026-09-07T00:00:00Z'
+  };
+
+  it('deletes a session only after in-app confirmation, then drops it from the list', async () => {
+    const user = userEvent.setup();
+    let all = [session];
+    const listSessions = vi.fn().mockImplementation(async () => all);
+    const deleteSession = vi.fn().mockImplementation(async () => {
+      all = [];
+    });
+    renderChat({ listSessions, deleteSession });
+
+    await screen.findByText('会话 A');
+    await user.click(screen.getByTestId('chat-delete-session-chat-s1'));
+    // 应用内二次确认——点 × 本身不删
+    expect(deleteSession).not.toHaveBeenCalled();
+    expect(screen.getByTestId('chat-delete-confirm')).toBeInTheDocument();
+
+    await user.click(screen.getByTestId('chat-delete-confirm-yes'));
+    await waitFor(() => expect(deleteSession).toHaveBeenCalledWith('chat-s1'));
+    await waitFor(() => expect(screen.queryByText('会话 A')).not.toBeInTheDocument());
+  });
+
+  it('cancelling the confirmation keeps the session', async () => {
+    const user = userEvent.setup();
+    const deleteSession = vi.fn().mockResolvedValue(undefined);
+    renderChat({ deleteSession });
+
+    await screen.findByText('会话 A');
+    await user.click(screen.getByTestId('chat-delete-session-chat-s1'));
+    await user.click(screen.getByTestId('chat-delete-cancel'));
+    expect(screen.queryByTestId('chat-delete-confirm')).not.toBeInTheDocument();
+    expect(deleteSession).not.toHaveBeenCalled();
+    expect(screen.getByText('会话 A')).toBeInTheDocument();
+  });
+
+  it('deleting the active session returns the view to the new-session state', async () => {
+    const user = userEvent.setup();
+    let all = [session];
+    const listSessions = vi.fn().mockImplementation(async () => all);
+    const deleteSession = vi.fn().mockImplementation(async () => {
+      all = [];
+    });
+    renderChat({ listSessions, deleteSession });
+
+    await user.click(await screen.findByText('会话 A'));
+    await waitFor(() => expect(screen.getByTestId('chat-session-title')).toHaveTextContent('会话 A'));
+
+    await user.click(screen.getByTestId('chat-delete-session-chat-s1'));
+    await user.click(screen.getByTestId('chat-delete-confirm-yes'));
+
+    await waitFor(() =>
+      expect(screen.getByTestId('chat-session-title')).toHaveTextContent('新会话 · petclinic')
+    );
+    expect(screen.queryByText('上一问')).not.toBeInTheDocument();
+  });
+
+  it('refreshes the header title after a turn (server renames on the first message)', async () => {
+    const user = userEvent.setup();
+    let all = [{ ...session, title: '未命名会话 · 12-08 08:00' }];
+    const listSessions = vi.fn().mockImplementation(async () => all);
+    renderChat({ listSessions }, async (_message, handlers) => {
+      // 服务端在首条消息后改名；下一次 listSessions 返回新标题
+      all = [{ ...session, title: '这个仓库的架构是什么' }];
+      handlers.onDelta('答');
+      return { answer: '答', citations: [], steps: 1, fallback: false };
+    });
+
+    await user.click(await screen.findByText('未命名会话 · 12-08 08:00'));
+    await user.type(screen.getByTestId('chat-question'), '这个仓库的架构是什么');
+    await user.click(screen.getByTestId('chat-send'));
+
+    await waitFor(() =>
+      expect(screen.getByTestId('chat-session-title')).toHaveTextContent('这个仓库的架构是什么')
+    );
+  });
+
+  it('surfaces a delete failure in the existing error bar', async () => {
+    const user = userEvent.setup();
+    const deleteSession = vi.fn().mockRejectedValue(new ApiError('unknown session', 'chat_session_not_found', 404));
+    renderChat({ deleteSession });
+
+    await screen.findByText('会话 A');
+    await user.click(screen.getByTestId('chat-delete-session-chat-s1'));
+    await user.click(screen.getByTestId('chat-delete-confirm-yes'));
+
+    await waitFor(() => expect(screen.getByTestId('chat-error')).toHaveTextContent('这个会话已经不在了'));
+    expect(screen.getByText('会话 A')).toBeInTheDocument();
   });
 });
 

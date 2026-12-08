@@ -1069,6 +1069,22 @@ export class ChatMergeClient {
     return body.session;
   }
 
+  /** Explicit user delete: removes the session and its messages server-side. */
+  async deleteSession(sessionId: string): Promise<void> {
+    const res = await this.fetcher(
+      `${this.baseUrl}/api/chat/sessions/${encodeURIComponent(sessionId)}`,
+      { method: 'DELETE' }
+    );
+    if (!res.ok) {
+      const body = (await res.json().catch(() => ({}))) as { error?: string; code?: string };
+      throw new ApiError(
+        body.error ?? `deleteSession failed: HTTP ${res.status}`,
+        typeof body.code === 'string' ? body.code : undefined,
+        res.status
+      );
+    }
+  }
+
   async messages(sessionId: string): Promise<ChatMessageInfo[]> {
     const res = await this.fetcher(
       `${this.baseUrl}/api/chat/sessions/${encodeURIComponent(sessionId)}/messages`

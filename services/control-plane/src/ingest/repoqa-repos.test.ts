@@ -11,6 +11,7 @@ import { join, sep } from 'path';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'fs';
 import Database from 'better-sqlite3';
 import { openDb } from '../db';
+import { ChatStore } from '../chat/store';
 import { git } from '../engine/repoqa-diff';
 import {
   RepoQARepos,
@@ -298,6 +299,31 @@ describe('searchChunks FTS trigram path (票 03)', () => {
     repoqa.upsertChunks([chunk('alpha beta gamma')]);
     repoqa.deleteRepo('r1');
     expect(ftsCount({ db })).toBe(0);
+    db.close();
+  });
+
+  it('deleteRepo cascades chat sessions and messages when chat tables exist', () => {
+    const { db, repoqa } = makeStore();
+    const chat = new ChatStore(db);
+    chat.init();
+    chat.createSession('chat-1', 'r1', '仓库会话');
+    chat.addMessage('chat-1', 'user', '问题');
+    chat.createSession('chat-other', 'r2', '别的仓库');
+    chat.addMessage('chat-other', 'user', '别的问题');
+
+    repoqa.deleteRepo('r1');
+
+    expect(chat.getSession('chat-1')).toBeUndefined();
+    expect(chat.getMessages('chat-1')).toEqual([]);
+    // 别的仓库的会话不受影响
+    expect(chat.getSession('chat-other')).toBeDefined();
+    expect(chat.getMessages('chat-other')).toHaveLength(1);
+    db.close();
+  });
+
+  it('deleteRepo still works when chat tables were never initialized (CLI/MCP path)', () => {
+    const { db, repoqa } = makeStore();
+    expect(() => repoqa.deleteRepo('r1')).not.toThrow();
     db.close();
   });
 

@@ -713,3 +713,30 @@ describe('ChatMergeClient terminal-event authority (ADR-0024)', () => {
     expect(turn.answer).toBe('ok');
   });
 });
+
+describe('ChatMergeClient.deleteSession (§3 session lifecycle)', () => {
+  it('sends DELETE to the encoded session URL and resolves on 200', async () => {
+    const fetcher = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ ok: true }), { status: 200 })
+    );
+    const client = new ChatMergeClient('http://x', fetcher as unknown as typeof fetch);
+    await expect(client.deleteSession('s 1')).resolves.toBeUndefined();
+    expect(fetcher).toHaveBeenCalledWith('http://x/api/chat/sessions/s%201', {
+      method: 'DELETE'
+    });
+  });
+
+  it('propagates the stable code and status on 404', async () => {
+    const fetcher = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ error: 'unknown session', code: 'chat_session_not_found' }), {
+        status: 404
+      })
+    );
+    const client = new ChatMergeClient('http://x', fetcher as unknown as typeof fetch);
+    await expect(client.deleteSession('gone')).rejects.toMatchObject({
+      name: 'ApiError',
+      code: 'chat_session_not_found',
+      status: 404
+    });
+  });
+});
