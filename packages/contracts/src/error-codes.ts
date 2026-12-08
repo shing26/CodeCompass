@@ -64,6 +64,8 @@ export const ERROR_CODES = {
 
   unsupported_media_type: 'unsupported_media_type',
   chat_session_not_found: 'chat_session_not_found',
+  /** B9-E — delete refused: the session has a live agent turn. */
+  chat_session_busy: 'chat_session_busy',
   chat_repo_required: 'chat_repo_required',
   chat_title_required: 'chat_title_required',
   chat_message_required: 'chat_message_required',

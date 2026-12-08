@@ -21,6 +21,7 @@ import {
   readRepoHeadSync
 } from './repoqa-repos';
 import type { RepoChunk } from './repoqa-repos';
+import { ChatStore } from '../chat/store';
 
 function makeStore(): { db: ReturnType<typeof openDb>; repoqa: RepoQARepos } {
   const db = openDb(':memory:');
@@ -386,5 +387,40 @@ describe('upsertByLocalPath 路径归一化（R4-1）', () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+// ---------- B9-E: repo teardown clears its chat history ----------
+
+describe('B9-E deleteRepo chat cleanup', () => {
+  it('deleteRepo purges the repo chat sessions/messages; other repos and clearRepoData keep theirs', () => {
+    const { db, repoqa } = makeStore();
+    repoqa.createRepo({ id: 'r2', name: 'other', localPath: 'D:/other' });
+    const chat = new ChatStore(db);
+    chat.init();
+    chat.createSession('s-r1', 'r1', 'r1 会话');
+    chat.addMessage('s-r1', 'user', 'r1 问题');
+    chat.addMessage('s-r1', 'assistant', 'r1 答案');
+    chat.createSession('s-r2', 'r2', 'r2 会话');
+    chat.addMessage('s-r2', 'user', 'r2 问题');
+
+    // 清索引数据不删仓库 —— 用户历史必须保留。
+    repoqa.clearRepoData('r1');
+    expect(chat.getSession('s-r1')).toBeDefined();
+    expect(chat.getMessages('s-r1')).toHaveLength(2);
+
+    repoqa.deleteRepo('r1');
+    expect(chat.getSession('s-r1')).toBeUndefined();
+    expect(chat.getMessages('s-r1')).toEqual([]);
+    // AC12 — raw counts: this repo's rows are 0, the other repo's session stays.
+    const countOf = (sql: string): number =>
+      (db.prepare(sql).get() as { n: number }).n;
+    expect(countOf("SELECT COUNT(*) AS n FROM chat_sessions WHERE repo_id = 'r1'")).toBe(0);
+    expect(countOf("SELECT COUNT(*) AS n FROM chat_messages WHERE session_id = 's-r1'")).toBe(0);
+    expect(countOf("SELECT COUNT(*) AS n FROM chat_sessions WHERE repo_id = 'r2'")).toBe(1);
+    // 另一仓库的会话与消息不受影响。
+    expect(chat.getSession('s-r2')).toBeDefined();
+    expect(chat.getMessages('s-r2').map((m) => m.content)).toEqual(['r2 问题']);
+    db.close();
   });
 });
