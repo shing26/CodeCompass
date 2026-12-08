@@ -412,6 +412,12 @@ describe('B9-E deleteRepo chat cleanup', () => {
     repoqa.deleteRepo('r1');
     expect(chat.getSession('s-r1')).toBeUndefined();
     expect(chat.getMessages('s-r1')).toEqual([]);
+    // AC12 — raw counts: this repo's rows are 0, the other repo's session stays.
+    const countOf = (sql: string): number =>
+      (db.prepare(sql).get() as { n: number }).n;
+    expect(countOf("SELECT COUNT(*) AS n FROM chat_sessions WHERE repo_id = 'r1'")).toBe(0);
+    expect(countOf("SELECT COUNT(*) AS n FROM chat_messages WHERE session_id = 's-r1'")).toBe(0);
+    expect(countOf("SELECT COUNT(*) AS n FROM chat_sessions WHERE repo_id = 'r2'")).toBe(1);
     // 另一仓库的会话与消息不受影响。
     expect(chat.getSession('s-r2')).toBeDefined();
     expect(chat.getMessages('s-r2').map((m) => m.content)).toEqual(['r2 问题']);

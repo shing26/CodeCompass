@@ -436,6 +436,9 @@ describe('B9-E DELETE /api/chat/sessions/:id', () => {
     dstore.createSession('del1', 'repo-x', '可删会话');
     dstore.addMessage('del1', 'user', '问题');
     dstore.addMessage('del1', 'assistant', '答案');
+    const before = (await (await fetch(`${url}/api/chat/sessions`)).json()) as {
+      sessions: Array<{ id: string }>;
+    };
 
     const res = await fetch(`${url}/api/chat/sessions/del1`, { method: 'DELETE' });
     expect(res.status).toBe(200);
@@ -444,6 +447,7 @@ describe('B9-E DELETE /api/chat/sessions/:id', () => {
     const list = (await (await fetch(`${url}/api/chat/sessions`)).json()) as {
       sessions: Array<{ id: string }>;
     };
+    expect(list.sessions).toHaveLength(before.sessions.length - 1);
     expect(list.sessions.map((s) => s.id)).not.toContain('del1');
     expect(dstore.getMessages('del1')).toEqual([]);
 
