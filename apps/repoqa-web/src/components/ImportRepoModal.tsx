@@ -251,20 +251,18 @@ export function ImportRepoModal({
     }
   };
 
-  // B10-E: 进度只认「本次本地导入」在 catalog 里的那一行（localImportingRepoId），
-  // 不再接受外部传入的「任意 indexing 仓库」——并发导入两个仓库时，列表里先出现
-  // 的那个 indexing 行不代表本次导入，展示它的计数就是假进度。行还没出现时
-  // localImportingRepo 为 null，界面回落「正在启动导入…」，不借用别的行。
-  const localImportingRepo = localImportingRepoId
-    ? repos.find((r) => r.id === localImportingRepoId) ?? null
-    : null;
-
   // Browsers expose only relative paths for a picked folder, so the picker
   // best-effort fills the display name and asks for the absolute path.
   const remoteRepo = clonedRepoId
     ? repos.find((r) => r.id === clonedRepoId) ?? null
     : null;
   const remoteBusy = remotePhase === 'cloning' || remotePhase === 'indexing';
+  // 进度只认本次本地上传的目标行：并发索引时不能再取「任意一个 indexing 仓库」
+  // （那会显示别的仓库的 indexParsed/indexTotal）。行还没进 catalog 时回落到
+  // 既有「正在启动导入…」文案。
+  const localImportingRepo = localImportingRepoId
+    ? repos.find((r) => r.id === localImportingRepoId) ?? null
+    : null;
 
   return (
     <div

@@ -117,7 +117,7 @@ describe('ImportRepoModal — repository ingestion hub (Issue 19)', () => {
       expect(screen.getByTestId('import-progress')).toHaveTextContent('正在启动导入…')
     );
 
-    // 行出现在目录且 catalog 报出文件数 → 进度区实时展示（repos 行驱动）
+    // 目标行出现在目录且 catalog 报出文件数 → 进度区实时展示（按 localImportingRepoId 精确匹配）
     rerender(
       <ImportRepoModal
         {...baseProps({
@@ -215,6 +215,49 @@ describe('ImportRepoModal — repository ingestion hub (Issue 19)', () => {
     expect(progress).toHaveTextContent('正在解析代码结构…（45/120）');
     expect(progress).not.toHaveTextContent('3/77');
     expect(progress).not.toHaveTextContent('999');
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('concurrent indexing: progress comes from the local target, never another indexing repo', async () => {
+    const user = userEvent.setup();
+    const target: Repo = {
+      ...indexingRepo,
+      id: 'repo-local-target',
+      name: 'target-repo',
+      fileCount: 0,
+      indexParsed: 45,
+      indexTotal: 120
+    };
+    const otherIndexing: Repo = {
+      ...indexingRepo,
+      id: 'repo-other',
+      name: 'other-repo',
+      fileCount: 999,
+      indexParsed: 900,
+      indexTotal: 1000
+    };
+    const onImportLocal = vi.fn().mockResolvedValue(target);
+    const onClose = vi.fn();
+    const { rerender } = render(
+      <ImportRepoModal {...baseProps({ onImportLocal, onClose, repos: [otherIndexing] })} />
+    );
+
+    await user.type(screen.getByTestId('import-name'), 'target-repo');
+    await user.type(screen.getByTestId('import-path'), 'C:/projects/target-repo');
+    await user.click(screen.getByTestId('import-submit'));
+
+    rerender(
+      <ImportRepoModal
+        {...baseProps({ onImportLocal, onClose, repos: [otherIndexing, target] })}
+      />
+    );
+
+    await waitFor(() =>
+      expect(screen.getByTestId('import-progress')).toHaveTextContent('正在解析代码结构…（45/120）')
+    );
+    // 另一个 indexing 仓库计数不得泄漏进来
+    expect(screen.getByTestId('import-progress')).not.toHaveTextContent('999');
+    expect(screen.getByTestId('import-progress')).not.toHaveTextContent('900');
     expect(onClose).not.toHaveBeenCalled();
   });
 

@@ -112,12 +112,15 @@ describe('TopBar import dialog', () => {
     expect(screen.getByTestId('import-dialog')).toBeInTheDocument();
   });
 
-  it('shows live indexing feedback once the imported row lands in the catalog (Bug-12)', async () => {
+  it('shows live indexing feedback once the 202 row lands in the catalog (Bug-12 传承)', async () => {
     const user = userEvent.setup();
-    const imported: Repo = { ...indexingRepo, id: 'repo-local-1' };
-    const onImportLocal = vi.fn().mockResolvedValue(imported);
-    const { rerender } = render(<TopBar {...baseProps({ onImportLocal })} />);
+    let release: (repo: Repo) => void = () => {};
+    const pending = new Promise<Repo>((resolve) => {
+      release = resolve;
+    });
+    const onImportLocal = vi.fn().mockReturnValue(pending);
 
+    const { rerender } = render(<TopBar {...baseProps({ onImportLocal })} />);
     await user.click(screen.getByTestId('open-import'));
     await user.type(screen.getByTestId('import-name'), 'big-repo');
     await user.type(
@@ -126,22 +129,28 @@ describe('TopBar import dialog', () => {
     );
     await user.click(screen.getByTestId('import-submit'));
 
-    // 行尚未出现：只提示正在启动，不借用列表里任何别的 indexing 行。
+    // POST 未返回时没有目标身份 → 只给既有 bootstrap 文案
     await waitFor(() =>
       expect(screen.getByTestId('import-progress')).toHaveTextContent('正在启动导入…')
     );
 
-    // 本次导入行进入 catalog → 进度按该行（repos + localImportingRepoId）实时展示。
-    rerender(<TopBar {...baseProps({ onImportLocal, repos: [imported] })} />);
+    // 202 行返回并进入 catalog → 进度只读该行的计数
+    release(indexingRepo);
+    rerender(
+      <TopBar {...baseProps({ onImportLocal, repos: [readyRepo, indexingRepo] })} />
+    );
     await waitFor(() =>
       expect(screen.getByTestId('import-progress')).toHaveTextContent('正在解析代码结构…')
     );
     expect(screen.getByTestId('import-progress')).toHaveTextContent('131');
 
-    // Import completes → the same row reaches ready → dialog closes.
+    // Import completes → dialog closes.
     rerender(
       <TopBar
-        {...baseProps({ onImportLocal, repos: [{ ...imported, status: 'ready' }] })}
+        {...baseProps({
+          onImportLocal,
+          repos: [readyRepo, { ...indexingRepo, status: 'ready' }]
+        })}
       />
     );
     await waitFor(() =>
