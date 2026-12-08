@@ -17,9 +17,6 @@ interface ImportRepoModalProps {
   onCloneRemote: (url: string, branch?: string) => Promise<Repo>;
   /** Full catalog so the modal can watch the cloned repo leave `indexing`. */
   repos: Repo[];
-  /** Bug-12: repo currently being indexed (catalog polling) — live phase
-   * feedback for the local tab while POST /api/repos is pending. */
-  importingRepo?: Repo | null;
   /** v0.25.0 批次 1：原生目录选择器（Node 侧拉起系统对话框回传绝对路径）。
    * 未提供时（旧测试/降级）隐藏按钮。 */
   onPickFolder?: (
@@ -61,7 +58,6 @@ export function ImportRepoModal({
   onPreviewLocal,
   onCloneRemote,
   repos,
-  importingRepo,
   onPickFolder,
   cloneRetry,
   onLoadSample
@@ -254,6 +250,14 @@ export function ImportRepoModal({
       setRemoteError(err instanceof Error ? err.message : String(err));
     }
   };
+
+  // B10-E: 进度只认「本次本地导入」在 catalog 里的那一行（localImportingRepoId），
+  // 不再接受外部传入的「任意 indexing 仓库」——并发导入两个仓库时，列表里先出现
+  // 的那个 indexing 行不代表本次导入，展示它的计数就是假进度。行还没出现时
+  // localImportingRepo 为 null，界面回落「正在启动导入…」，不借用别的行。
+  const localImportingRepo = localImportingRepoId
+    ? repos.find((r) => r.id === localImportingRepoId) ?? null
+    : null;
 
   // Browsers expose only relative paths for a picked folder, so the picker
   // best-effort fills the display name and asks for the absolute path.
@@ -486,16 +490,16 @@ export function ImportRepoModal({
               </div>
             )}
             {(localBusy || localPhase === 'indexing') &&
-              (importingRepo ? (
+              (localImportingRepo ? (
                 <div
                   data-testid="import-progress"
                   className="mb-2 flex items-center gap-2 rounded-md border border-accent-soft bg-accent-soft/40 px-2 py-1.5 text-xs text-accent"
                 >
                   <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-accent" />
-                  {importingRepo.indexTotal && importingRepo.indexTotal > 0
-                    ? `正在解析代码结构…（${importingRepo.indexParsed ?? 0}/${importingRepo.indexTotal}）`
-                    : importingRepo.fileCount > 0
-                    ? `正在解析代码结构…（${importingRepo.fileCount} 个文件）`
+                  {localImportingRepo.indexTotal && localImportingRepo.indexTotal > 0
+                    ? `正在解析代码结构…（${localImportingRepo.indexParsed ?? 0}/${localImportingRepo.indexTotal}）`
+                    : localImportingRepo.fileCount > 0
+                    ? `正在解析代码结构…（${localImportingRepo.fileCount} 个文件）`
                     : '正在扫描仓库…（索引中）'}
                 </div>
               ) : (

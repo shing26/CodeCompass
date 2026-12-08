@@ -47,7 +47,6 @@ function baseProps(overrides: Partial<Parameters<typeof ImportRepoModal>[0]> = {
     }),
     onCloneRemote: vi.fn().mockResolvedValue(indexingRepo),
     repos: [] as Repo[],
-    importingRepo: null,
     ...overrides
   };
 }
@@ -107,7 +106,7 @@ describe('ImportRepoModal — repository ingestion hub (Issue 19)', () => {
     const onImportLocal = vi.fn().mockResolvedValue(imported);
     const onClose = vi.fn();
     const { rerender } = render(
-      <ImportRepoModal {...baseProps({ onImportLocal, onClose, importingRepo: null })} />
+      <ImportRepoModal {...baseProps({ onImportLocal, onClose })} />
     );
 
     await user.type(screen.getByTestId('import-name'), 'big-repo');
@@ -118,14 +117,13 @@ describe('ImportRepoModal — repository ingestion hub (Issue 19)', () => {
       expect(screen.getByTestId('import-progress')).toHaveTextContent('正在启动导入…')
     );
 
-    // 行出现在目录且 catalog 报出文件数 → 进度区实时展示（importingRepo 驱动）
+    // 行出现在目录且 catalog 报出文件数 → 进度区实时展示（repos 行驱动）
     rerender(
       <ImportRepoModal
         {...baseProps({
           onImportLocal,
           onClose,
-          repos: [imported],
-          importingRepo: { ...imported, fileCount: 12 }
+          repos: [{ ...imported, fileCount: 12 }]
         })}
       />
     );
@@ -142,7 +140,7 @@ describe('ImportRepoModal — repository ingestion hub (Issue 19)', () => {
     const onImportLocal = vi.fn().mockResolvedValue(imported);
     const onClose = vi.fn();
     const { rerender } = render(
-      <ImportRepoModal {...baseProps({ onImportLocal, onClose, importingRepo: null })} />
+      <ImportRepoModal {...baseProps({ onImportLocal, onClose })} />
     );
 
     await user.type(screen.getByTestId('import-name'), 'big-repo');
@@ -154,13 +152,14 @@ describe('ImportRepoModal — repository ingestion hub (Issue 19)', () => {
         {...baseProps({
           onImportLocal,
           onClose,
-          repos: [imported],
-          importingRepo: {
-            ...indexingRepo,
-            fileCount: 0,
-            indexParsed: 45,
-            indexTotal: 120
-          }
+          repos: [
+            {
+              ...imported,
+              fileCount: 0,
+              indexParsed: 45,
+              indexTotal: 120
+            }
+          ]
         })}
       />
     );
@@ -172,7 +171,52 @@ describe('ImportRepoModal — repository ingestion hub (Issue 19)', () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 
+  it('B10-E: 并发导入时进度只显示本次目标仓库，不借用先出现的 indexing 行', async () => {
+    const user = userEvent.setup();
+    const imported: Repo = { ...indexingRepo, id: 'repo-local-1' };
+    const onImportLocal = vi.fn().mockResolvedValue(imported);
+    const onClose = vi.fn();
+    // 另一个先出现、仍在 indexing 的仓库：若进度回落到「第一个 indexing 行」，
+    // 界面就会显示 3/77（或 999 个文件），而不是本次导入的计数。
+    const otherIndexing: Repo = {
+      ...indexingRepo,
+      id: 'repo-other',
+      name: 'other',
+      fileCount: 999,
+      indexParsed: 3,
+      indexTotal: 77
+    };
+    const { rerender } = render(
+      <ImportRepoModal {...baseProps({ onImportLocal, onClose })} />
+    );
 
+    await user.type(screen.getByTestId('import-name'), 'big-repo');
+    await user.type(screen.getByTestId('import-path'), 'C:/projects/big-repo');
+    await user.click(screen.getByTestId('import-submit'));
+
+    // 目标行后出现：顺序是 [别的 indexing 行, 本次导入行]。
+    rerender(
+      <ImportRepoModal
+        {...baseProps({
+          onImportLocal,
+          onClose,
+          repos: [
+            otherIndexing,
+            { ...imported, fileCount: 0, indexParsed: 45, indexTotal: 120 }
+          ]
+        })}
+      />
+    );
+
+    await waitFor(() =>
+      expect(screen.getByTestId('import-progress')).toHaveTextContent('正在解析代码结构…')
+    );
+    const progress = screen.getByTestId('import-progress');
+    expect(progress).toHaveTextContent('正在解析代码结构…（45/120）');
+    expect(progress).not.toHaveTextContent('3/77');
+    expect(progress).not.toHaveTextContent('999');
+    expect(onClose).not.toHaveBeenCalled();
+  });
 
   it('shows the resolved absolute path and the relative-resolution note (v1.4 ticket 03)', async () => {
     const user = userEvent.setup();
