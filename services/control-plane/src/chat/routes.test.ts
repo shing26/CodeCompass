@@ -389,3 +389,84 @@ describe('v1.8 chat progress stream (ADR-0024)', () => {
     expect(firstHint.payload.profile).toBe('default');
   });
 });
+
+// ---------- B9-E: DELETE /api/chat/sessions/:id ----------
+
+describe('B9-E DELETE /api/chat/sessions/:id', () => {
+  let srv: http.Server;
+  let url = '';
+  let dstore: ChatStore;
+  const dagents = new Map<string, ReActAgent>();
+
+  beforeAll(async () => {
+    const db = openDb(':memory:');
+    dstore = new ChatStore(db);
+    dstore.init();
+    const runtime: ChatRuntime = {
+      store: dstore,
+      llm: {
+        configured: () => true,
+        activeProfileName: 'default',
+        profileNames: ['default'],
+        switchTo: () => {}
+      } as unknown as ChatRuntime['llm'],
+      mcp: { connected: false, toolCount: 0 } as unknown as ChatRuntime['mcp'],
+      log: { write: () => {} } as unknown as ChatRuntime['log'],
+      agents: dagents
+    };
+    const app = express();
+    app.use(express.json());
+    registerChatRoutes(app, runtime);
+    srv = http.createServer(app);
+    await new Promise<void>((resolve) => srv.listen(0, '127.0.0.1', resolve));
+    url = `http://127.0.0.1:${(srv.address() as AddressInfo).port}`;
+  });
+
+  afterAll(async () => {
+    await new Promise<void>((resolve) => srv.close(() => resolve()));
+  });
+
+  it('unknown id → 404 with chat_session_not_found', async () => {
+    const res = await fetch(`${url}/api/chat/sessions/nope`, { method: 'DELETE' });
+    expect(res.status).toBe(404);
+    expect(await res.json()).toEqual({ error: 'unknown session', code: 'chat_session_not_found' });
+  });
+
+  it('deletes an idle session → 200 {ok:true}; list drops it and messages 404', async () => {
+    dstore.createSession('del1', 'repo-x', '可删会话');
+    dstore.addMessage('del1', 'user', '问题');
+    dstore.addMessage('del1', 'assistant', '答案');
+
+    const res = await fetch(`${url}/api/chat/sessions/del1`, { method: 'DELETE' });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ ok: true });
+
+    const list = (await (await fetch(`${url}/api/chat/sessions`)).json()) as {
+      sessions: Array<{ id: string }>;
+    };
+    expect(list.sessions.map((s) => s.id)).not.toContain('del1');
+    expect(dstore.getMessages('del1')).toEqual([]);
+
+    const messages = await fetch(`${url}/api/chat/sessions/del1/messages`);
+    expect(messages.status).toBe(404);
+    expect(await messages.json()).toEqual({ error: 'unknown session', code: 'chat_session_not_found' });
+  });
+
+  it('a session with a live agent → 409 chat_session_busy and nothing is deleted', async () => {
+    dstore.createSession('busy1', 'repo-x', '在跑会话');
+    dstore.addMessage('busy1', 'user', '在跑的问题');
+    dagents.set('busy1', {} as unknown as ReActAgent);
+
+    const res = await fetch(`${url}/api/chat/sessions/busy1`, { method: 'DELETE' });
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({
+      error: '该会话正在回答，稍后再删',
+      code: 'chat_session_busy'
+    });
+    // Still there, messages intact.
+    expect(dstore.getSession('busy1')).toBeDefined();
+    expect(dstore.getMessages('busy1').map((m) => m.content)).toEqual(['在跑的问题']);
+
+    dagents.delete('busy1');
+  });
+});

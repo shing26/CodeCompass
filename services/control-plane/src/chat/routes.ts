@@ -111,6 +111,21 @@ export function registerChatRoutes(app: express.Express, chat: ChatRuntime): voi
     res.json({ ok: true });
   });
 
+  app.delete('/api/chat/sessions/:id', (req, res) => {
+    const sessionId = req.params.id;
+    if (!chat.store.getSession(sessionId)) {
+      return res.status(404).json({ error: 'unknown session', code: 'chat_session_not_found' });
+    }
+    // B9-E — a session with a live agent must not be deleted mid-turn: the
+    // open stream would keep writing into rows that no longer exist. Return
+    // the stable busy code and leave every row untouched.
+    if (chat.agents.has(sessionId)) {
+      return res.status(409).json({ error: '该会话正在回答，稍后再删', code: 'chat_session_busy' });
+    }
+    chat.store.deleteSession(sessionId);
+    res.json({ ok: true });
+  });
+
   app.get('/api/chat/sessions/:id/messages', (req, res) => {
     const session = chat.store.getSession(req.params.id);
     if (!session) return res.status(404).json({ error: 'unknown session', code: 'chat_session_not_found' });
