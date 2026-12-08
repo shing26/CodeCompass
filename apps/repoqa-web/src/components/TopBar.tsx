@@ -35,9 +35,6 @@ interface TopBarProps {
   /** Bug-04: hamburger toggle for the mobile sidebar drawer. */
   onToggleSidebar: () => void;
   sidebarOpen: boolean;
-  /** Bug-12: repo currently being indexed (from catalog polling) — lets the
-   * import dialog show live phase feedback while POST /api/repos is pending. */
-  importingRepo?: Repo | null;
   /** v1.2.x — 全局模型热切换：胶囊显示当前 profile，点开下拉即切（chat/evolve 即时生效）。
    *  B7-E — 异步切换：调用方必须把 Promise 交回组件，失败才能被看到。 */
   modelInfo?: { profiles: string[]; active: string; configured: boolean } | null;
@@ -117,7 +114,6 @@ export function TopBar({
   onDelete,
   onToggleSidebar,
   sidebarOpen,
-  importingRepo,
   modelInfo,
   onSwitchModel,
   cloneRetry,
@@ -587,7 +583,6 @@ export function TopBar({
           onPreviewLocal={onPreviewLocal}
           onCloneRemote={onCloneRemote}
           repos={repos}
-          importingRepo={importingRepo}
           onPickFolder={onPickFolder}
           cloneRetry={cloneRetry}
           onLoadSample={onLoadSample}
