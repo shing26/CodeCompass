@@ -64,6 +64,8 @@ export const ERROR_COPY: Record<ErrorCode, string> = {
   // —— chat 面
   unsupported_media_type: '请求格式没有被接受，刷新页面后重试',
   chat_session_not_found: '这个会话已经不在了（可能刚被清理），点「新会话」重新开始即可',
+  // B9-E — 删除撞上在途回答：服务端拒绝且不删任何行。
+  chat_session_busy: '这个会话正在回答中，稍后再删除',
   chat_repo_required: '先选择一个仓库，再开始对话',
   chat_title_required: '会话标题不能为空',
   chat_message_required: '先输入问题再发送',
