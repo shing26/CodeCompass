@@ -149,6 +149,12 @@ export function TopBar({
   const watcher = watcherState(currentRepo?.status);
   const moreActionsRef = useRef<HTMLButtonElement | null>(null);
 
+  // B7-E — TopBar 不随仓库重挂载：切仓库后上一次模型切换的失败提示不再适用，
+  // 必须按 currentRepo 归零（同一仓库内仍保留到下一次切换尝试）。
+  useEffect(() => {
+    setModelError(null);
+  }, [currentRepo?.id]);
+
   // Round 3 Bug-04 — Esc closes the overflow menu and returns focus to the
   // ⋯ trigger. Scoped to the open state so other Escape handlers (import
   // dialog) are unaffected; stopPropagation keeps them from double-firing
