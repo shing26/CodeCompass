@@ -95,7 +95,7 @@ HTTP 错误响应统一 `{error: string, code?: string}`（`code` 为稳定机�
 | 示例·片段（v1.4） | `sample_import_failed` / `snippet_required` / `snippet_too_large` / `snippet_parse_failed` | 示例项目物化/导入炸 / 片段为空 / 片段超 100KB / 片段解析失败 |
 | 文件 | `file_path_required` / `path_escape` / `not_indexed` / `file_not_found` | file/raw 四面 |
 | delta/gate | `git_refs_required` / `git_ref_invalid` / `git_command_failed` / `policy_option_invalid` | ref 缺 / `-` 注入守卫 / 票 14 执行失败（`{error, detail, code}`）/ maxAffectedRoutes 非法 |
-| chat | `unsupported_media_type` / `chat_session_not_found` / `chat_repo_required` / `chat_title_required` / `chat_message_required` / `invalid_model` / `chat_run_failed` / `chat_llm_timeout` | 415 / 404 会话 / 建会话缺 repo / 标题空 / 问题空 / 切模型失败 / 回答中途炸 / 单次模型调用超 180s（reason 经 maskSensitiveText 出库，SSE `error` 帧同形） |
+| chat | `unsupported_media_type` / `chat_session_not_found` / `chat_session_busy` / `chat_repo_required` / `chat_title_required` / `chat_message_required` / `invalid_model` / `chat_run_failed` / `chat_llm_timeout` | 415 / 404 会话 / 删除时会话正在回答（409，不删行）/ 建会话缺 repo / 标题空 / 问题空 / 切模型失败 / 回答中途炸 / 单次模型调用超 180s（reason 经 maskSensitiveText 出库，SSE `error` 帧同形） |
 
 ## Open Decisions
 - Post-v1: remote sync backend, advanced approval/guardrail automation, and

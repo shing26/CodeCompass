@@ -107,6 +107,20 @@ export class ChatStore {
     this.db.prepare('UPDATE chat_sessions SET title = ? WHERE id = ?').run(title, id);
   }
 
+  /**
+   * B9-E — delete one conversation atomically: messages first, then the
+   * session row, in one transaction so a session can never be left behind
+   * with orphaned messages. Returns false when the session did not exist.
+   */
+  deleteSession(id: string): boolean {
+    const tx = this.db.transaction(() => {
+      this.db.prepare('DELETE FROM chat_messages WHERE session_id = ?').run(id);
+      const info = this.db.prepare('DELETE FROM chat_sessions WHERE id = ?').run(id);
+      return info.changes > 0;
+    });
+    return tx();
+  }
+
   listSessions(): SessionRow[] {
     // rowid tiebreak keeps insertion order when two sessions share a timestamp
     // (CI lesson: ubuntu runners create rows within the same millisecond).

@@ -47,7 +47,6 @@ function baseProps(overrides: Partial<Parameters<typeof ImportRepoModal>[0]> = {
     }),
     onCloneRemote: vi.fn().mockResolvedValue(indexingRepo),
     repos: [] as Repo[],
-    importingRepo: null,
     ...overrides
   };
 }
@@ -107,7 +106,7 @@ describe('ImportRepoModal — repository ingestion hub (Issue 19)', () => {
     const onImportLocal = vi.fn().mockResolvedValue(imported);
     const onClose = vi.fn();
     const { rerender } = render(
-      <ImportRepoModal {...baseProps({ onImportLocal, onClose, importingRepo: null })} />
+      <ImportRepoModal {...baseProps({ onImportLocal, onClose })} />
     );
 
     await user.type(screen.getByTestId('import-name'), 'big-repo');
@@ -118,14 +117,13 @@ describe('ImportRepoModal — repository ingestion hub (Issue 19)', () => {
       expect(screen.getByTestId('import-progress')).toHaveTextContent('正在启动导入…')
     );
 
-    // 行出现在目录且 catalog 报出文件数 → 进度区实时展示（importingRepo 驱动）
+    // 目标行出现在目录且 catalog 报出文件数 → 进度区实时展示（按 localImportingRepoId 精确匹配）
     rerender(
       <ImportRepoModal
         {...baseProps({
           onImportLocal,
           onClose,
-          repos: [imported],
-          importingRepo: { ...imported, fileCount: 12 }
+          repos: [{ ...imported, fileCount: 12 }]
         })}
       />
     );
@@ -142,7 +140,7 @@ describe('ImportRepoModal — repository ingestion hub (Issue 19)', () => {
     const onImportLocal = vi.fn().mockResolvedValue(imported);
     const onClose = vi.fn();
     const { rerender } = render(
-      <ImportRepoModal {...baseProps({ onImportLocal, onClose, importingRepo: null })} />
+      <ImportRepoModal {...baseProps({ onImportLocal, onClose })} />
     );
 
     await user.type(screen.getByTestId('import-name'), 'big-repo');
@@ -154,13 +152,14 @@ describe('ImportRepoModal — repository ingestion hub (Issue 19)', () => {
         {...baseProps({
           onImportLocal,
           onClose,
-          repos: [imported],
-          importingRepo: {
-            ...indexingRepo,
-            fileCount: 0,
-            indexParsed: 45,
-            indexTotal: 120
-          }
+          repos: [
+            {
+              ...imported,
+              fileCount: 0,
+              indexParsed: 45,
+              indexTotal: 120
+            }
+          ]
         })}
       />
     );
@@ -173,6 +172,49 @@ describe('ImportRepoModal — repository ingestion hub (Issue 19)', () => {
   });
 
 
+
+  it('concurrent indexing: progress comes from the local target, never another indexing repo', async () => {
+    const user = userEvent.setup();
+    const target: Repo = {
+      ...indexingRepo,
+      id: 'repo-local-target',
+      name: 'target-repo',
+      fileCount: 0,
+      indexParsed: 45,
+      indexTotal: 120
+    };
+    const otherIndexing: Repo = {
+      ...indexingRepo,
+      id: 'repo-other',
+      name: 'other-repo',
+      fileCount: 999,
+      indexParsed: 900,
+      indexTotal: 1000
+    };
+    const onImportLocal = vi.fn().mockResolvedValue(target);
+    const onClose = vi.fn();
+    const { rerender } = render(
+      <ImportRepoModal {...baseProps({ onImportLocal, onClose, repos: [otherIndexing] })} />
+    );
+
+    await user.type(screen.getByTestId('import-name'), 'target-repo');
+    await user.type(screen.getByTestId('import-path'), 'C:/projects/target-repo');
+    await user.click(screen.getByTestId('import-submit'));
+
+    rerender(
+      <ImportRepoModal
+        {...baseProps({ onImportLocal, onClose, repos: [otherIndexing, target] })}
+      />
+    );
+
+    await waitFor(() =>
+      expect(screen.getByTestId('import-progress')).toHaveTextContent('正在解析代码结构…（45/120）')
+    );
+    // 另一个 indexing 仓库计数不得泄漏进来
+    expect(screen.getByTestId('import-progress')).not.toHaveTextContent('999');
+    expect(screen.getByTestId('import-progress')).not.toHaveTextContent('900');
+    expect(onClose).not.toHaveBeenCalled();
+  });
 
   it('shows the resolved absolute path and the relative-resolution note (v1.4 ticket 03)', async () => {
     const user = userEvent.setup();

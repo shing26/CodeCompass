@@ -713,3 +713,31 @@ describe('ChatMergeClient terminal-event authority (ADR-0024)', () => {
     expect(turn.answer).toBe('ok');
   });
 });
+
+// ---------- B9-E: chat session deletion ----------
+
+describe('B9-E ChatMergeClient.deleteSession', () => {
+  it('resolves without throwing on a 2xx response', async () => {
+    const fetcher = vi.fn(async () => new Response(JSON.stringify({ ok: true }), { status: 200 }));
+    const client = new ChatMergeClient('http://x', fetcher as unknown as typeof fetch);
+    await expect(client.deleteSession('s1')).resolves.toBeUndefined();
+    expect(fetcher).toHaveBeenCalledWith('http://x/api/chat/sessions/s1', { method: 'DELETE' });
+  });
+
+  it('throws ApiError carrying the server code on non-2xx', async () => {
+    const fetcher = vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({ error: '该会话正在回答，稍后再删', code: 'chat_session_busy' }),
+          { status: 409 }
+        )
+    );
+    const client = new ChatMergeClient('http://x', fetcher as unknown as typeof fetch);
+    await expect(client.deleteSession('s1')).rejects.toMatchObject({
+      name: 'ApiError',
+      code: 'chat_session_busy',
+      status: 409,
+      message: '该会话正在回答，稍后再删'
+    });
+  });
+});

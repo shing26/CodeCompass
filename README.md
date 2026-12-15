@@ -15,7 +15,7 @@
 [![React](https://img.shields.io/badge/React-19-61dafb.svg?style=flat-square&logo=react&logoColor=black)](https://react.dev/)
 [![MCP](https://img.shields.io/badge/MCP-17%20tools-8b5cf6.svg?style=flat-square)](https://modelcontextprotocol.io/)
 [![ADR](https://img.shields.io/badge/ADRs-24%20records-f59e0b.svg?style=flat-square)](#adr)
-[![Tests](https://img.shields.io/badge/tests-116%20TS%20files-10b981.svg?style=flat-square)](#quality)
+[![Tests](https://img.shields.io/badge/tests-117%20TS%20files-10b981.svg?style=flat-square)](#quality)
 [![npm](https://img.shields.io/badge/npm-%40codecompass%2Fcli%201.10.0-cb3837.svg?style=flat-square&logo=npm&logoColor=white)](https://www.npmjs.com/package/@codecompass/cli)
 [![License](https://img.shields.io/badge/license-MIT-gray.svg?style=flat-square)](./LICENSE)
 
@@ -42,11 +42,11 @@
   </tr>
   <tr>
     <td align="center"><img src=".github/assets/scan.png" alt="体检面"><br><sub><b>体检</b>：五桶候选 + 精度态势，只报确定性事实、判断留给使用者</sub></td>
-    <td align="center"><img src=".github/assets/inspector.png" alt="Inspector"><br><sub><b>Inspector</b>：Monaco 只读源码 + 上下游关联切片 + 子图缩略图</sub></td>
+    <td align="center"><img src=".github/assets/inspector.png" alt="Inspector"><br><sub><b>Inspector</b>：Monaco 只读源码 + 上下游关联切片 + 子图透视</sub></td>
   </tr>
 </table>
 
-**Diff 影响面**——基线到 HEAD 的架构差异：新增接口 / 移除符号 / 断边 / 受影响 API 分级，差异图以 mermaid 渲染（红边 = 静态断链）：
+**Diff 影响面**——基线到 HEAD 的架构差异：新增接口 / 移除接口 / 断裂边 / 受影响 API 分级，差异图以 mermaid 渲染（红色虚线 = 静态断链）：
 
 <img src=".github/assets/delta.png" alt="Diff 影响面" width="100%" />
 
@@ -380,11 +380,11 @@ codecompass install --ide all   # 一键写入 6 家 IDE 的 MCP 配置
 ## 🧪 工程质量与测试门禁
 
 ```text
-测试套件（vitest，Node 24 本机实跑）：
-  services/control-plane     931 tests / 73 files
-  apps/repoqa-web            444 tests / 42 files
+测试套件（vitest，Node 24 本机实跑，2026-12-08）：
+  services/control-plane     948 tests / 73 files
+  apps/repoqa-web            521 tests / 43 files
   packages/bridge-adapters    26 tests /  1 file
-  合计                      1401 tests / 116 files（测试与源码同位放置）
+  合计                      1495 tests / 117 files（测试与源码同位放置）
 ```
 
 - **确定性断言**：针对「伪造调用链」测试集设立回归锁定，确保已知模式无漏判、无误判；
@@ -394,7 +394,7 @@ codecompass install --ide all   # 一键写入 6 家 IDE 的 MCP 配置
 - **精度工程**：`npm run precision` 对 self / lazygit / petclinic 三仓孤儿数一条命令复跑，`--ratchet` 冻结基线棘轮；基准报表见 [`docs/benchmark.md`](./docs/benchmark.md)；
 - **CI**：`ci.yml`（typecheck + 单测 + e2e gate）、`release.yml`、`architecture-diff.yml`；v1.4.0 tag 已推（`9488758`，CI / Release 双绿）。
 
-> **本机实跑备注**：上表为收集总数。在负载异常的机器上（如系统盘将满、换页严重），个别 5s/15s 超时类用例会瞬时失败（git daemon 拉起、eval harness、incident 传输），失败集随负载浮动、复跑可绿——权威基线以 CI 与 v1.10.0 收口门禁（控制面 931 / web 444 / bridge 26、e2e 74/0，见 `CHANGELOG.md` 与 `HANDOFF.md`）为准。
+> **本机实跑备注**：上表为 2026-12-08 在 Node 24 本机全量实跑的结果。在负载异常的机器上（如系统盘将满、换页严重），个别 5s/15s 超时类用例会瞬时失败（git daemon 拉起、eval harness、incident 传输），失败集随负载浮动、复跑可绿——本次首次全量跑 control-plane 时 `get_pr_impact` 一条 5s 超时用例瞬时失败，单独复跑该文件 64/64 通过，整体复跑 948/948 通过；v1.10.0 历史收口基线为控制面 931 / web 444 / bridge 26、e2e 74/0（见 `CHANGELOG.md` 与 `HANDOFF.md`）。
 
 运行全量测试：
 

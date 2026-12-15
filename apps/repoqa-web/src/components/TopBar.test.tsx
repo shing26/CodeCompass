@@ -51,7 +51,6 @@ function baseProps(overrides: Partial<Parameters<typeof TopBar>[0]> = {}) {
     onDelete: vi.fn(),
     onToggleSidebar: vi.fn(),
     sidebarOpen: false,
-    importingRepo: null,
     llmMode: 'none' as const,
     activeView: 'chat' as const,
     onSelectView: vi.fn(),
@@ -113,7 +112,7 @@ describe('TopBar import dialog', () => {
     expect(screen.getByTestId('import-dialog')).toBeInTheDocument();
   });
 
-  it('shows live indexing feedback while POST /api/repos is pending (Bug-12)', async () => {
+  it('shows live indexing feedback once the 202 row lands in the catalog (Bug-12 传承)', async () => {
     const user = userEvent.setup();
     let release: (repo: Repo) => void = () => {};
     const pending = new Promise<Repo>((resolve) => {
@@ -121,11 +120,7 @@ describe('TopBar import dialog', () => {
     });
     const onImportLocal = vi.fn().mockReturnValue(pending);
 
-    render(
-      <TopBar
-        {...baseProps({ onImportLocal, importingRepo: indexingRepo })}
-      />
-    );
+    const { rerender } = render(<TopBar {...baseProps({ onImportLocal })} />);
     await user.click(screen.getByTestId('open-import'));
     await user.type(screen.getByTestId('import-name'), 'big-repo');
     await user.type(
@@ -134,13 +129,30 @@ describe('TopBar import dialog', () => {
     );
     await user.click(screen.getByTestId('import-submit'));
 
+    // POST 未返回时没有目标身份 → 只给既有 bootstrap 文案
+    await waitFor(() =>
+      expect(screen.getByTestId('import-progress')).toHaveTextContent('正在启动导入…')
+    );
+
+    // 202 行返回并进入 catalog → 进度只读该行的计数
+    release(indexingRepo);
+    rerender(
+      <TopBar {...baseProps({ onImportLocal, repos: [readyRepo, indexingRepo] })} />
+    );
     await waitFor(() =>
       expect(screen.getByTestId('import-progress')).toHaveTextContent('正在解析代码结构…')
     );
     expect(screen.getByTestId('import-progress')).toHaveTextContent('131');
 
     // Import completes → dialog closes.
-    release(readyRepo);
+    rerender(
+      <TopBar
+        {...baseProps({
+          onImportLocal,
+          repos: [readyRepo, { ...indexingRepo, status: 'ready' }]
+        })}
+      />
+    );
     await waitFor(() =>
       expect(screen.queryByTestId('import-dialog')).not.toBeInTheDocument()
     );
@@ -156,8 +168,7 @@ describe('TopBar import dialog', () => {
     render(
       <TopBar
         {...baseProps({
-          onImportLocal: vi.fn().mockReturnValue(pending),
-          importingRepo: null
+          onImportLocal: vi.fn().mockReturnValue(pending)
         })}
       />
     );

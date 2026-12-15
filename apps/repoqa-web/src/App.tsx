@@ -200,7 +200,6 @@ function WorkbenchShell() {
         onDelete={handleDelete}
         onToggleSidebar={() => setSidebarOpen((v) => !v)}
         sidebarOpen={sidebarOpen}
-        importingRepo={repos.find((r) => r.status === 'indexing') ?? null}
         modelInfo={modelInfo}
         onSwitchModel={switchModel}
         cloneRetry={cloneRetry}
