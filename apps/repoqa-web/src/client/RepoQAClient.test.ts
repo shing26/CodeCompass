@@ -712,6 +712,26 @@ describe('ChatMergeClient terminal-event authority (ADR-0024)', () => {
     const turn = await client.chatSend('s', 'hi', { onDelta: () => {} });
     expect(turn.answer).toBe('ok');
   });
+
+  it('retains citations and plan cards delivered before done', async () => {
+    const client = streamOf([
+      'event: citations\ndata: {"citations":[{"n":1,"tool":"codecompass_scan","args":{},"ms":4}]}\n\n',
+      'event: plan\ndata: {"planCards":[{"intentType":"change","target":"OwnerService","items":[]}]}\n\n',
+      'event: done\ndata: {"answer":"完成","steps":1,"fallback":false}\n\n'
+    ]);
+    const plans: unknown[] = [];
+    const turn = await client.chatSend('s', 'hi', {
+      onDelta: () => {},
+      onPlan: (cards) => plans.push(cards)
+    });
+    expect(turn.citations).toEqual([
+      { n: 1, tool: 'codecompass_scan', args: {}, ms: 4 }
+    ]);
+    expect(turn.planCards).toEqual([
+      { intentType: 'change', target: 'OwnerService', items: [] }
+    ]);
+    expect(plans).toHaveLength(1);
+  });
 });
 
 // ---------- B9-E: chat session deletion ----------
