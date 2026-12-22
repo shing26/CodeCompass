@@ -71,13 +71,13 @@ export function DashboardView({
 
   return (
     <div data-testid="dashboard" className="workbench-grid custom-scroll flex-1 overflow-y-auto p-4">
-      <div className="mx-auto max-w-4xl space-y-5">
+      <div className="mx-auto max-w-5xl space-y-3">
         <header className="flex items-start justify-between gap-3">
-          <div>
-            <h2 className="text-base font-semibold text-ink">
+          <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+            <h2 className="text-lg font-semibold text-ink">
               {repoName ?? dashboard.repoName ?? 'Dashboard'}
             </h2>
-            <p className="mt-0.5 text-xs text-muted">
+            <p className="w-full text-xs text-muted">
               技术栈、架构规模与核心 API 概览（零 Prompt 驾驶舱）
             </p>
             {dashboard.techStack.highlights.length > 0 && (
@@ -95,20 +95,20 @@ export function DashboardView({
         </header>
 
         {/* ——— Tech stack ——— */}
-        <section className="rounded-md border border-line bg-surface p-3">
-          <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted">
+        <section className="rounded-lg border border-line bg-surface px-4 py-3">
+          <h3 className="mb-2 text-sm font-semibold tracking-wide text-accent">
             技术栈
           </h3>
-          <div data-testid="tech-stack" className="space-y-3">
+          <div data-testid="tech-stack" className="space-y-2">
             {dashboard.techStack.summary.length === 0 ? (
               <p data-testid="tech-stack-empty" className="text-xs text-muted">
                 未检测到构建元数据，仅展示源码分析结果
               </p>
             ) : (
               dashboard.techStack.summary.map((group) => (
-                <div key={group.category} data-testid="tech-category">
-                  <div className="mb-1 flex items-center gap-2 text-xs font-medium text-muted">
-                    <span>{group.label}</span>
+                <div key={group.category} data-testid="tech-category" className="flex flex-wrap items-center gap-2">
+                  <div className="flex min-w-0 max-w-[45%] shrink-0 items-center gap-1.5 text-xs font-medium text-muted">
+                    <span className="truncate" title={group.label}>{group.label}</span>
                     <Badge>{group.count}</Badge>
                   </div>
                   {group.items.length > 0 && (
@@ -119,7 +119,7 @@ export function DashboardView({
                           key={`${item.name}-${idx}`}
                           data-testid="tech-chip"
                           onClick={() => onNavigate(item.filePath, item.lineStart ?? 1)}
-                          className="rounded border border-line bg-subtle px-2 py-0.5 text-xs text-ink hover:border-accent/40 hover:text-accent"
+                          className="rounded-full border border-line bg-subtle px-2.5 py-0.5 text-xs text-ink hover:border-accent/40 hover:text-accent"
                           title={item.filePath}
                         >
                           {item.name}
@@ -133,48 +133,50 @@ export function DashboardView({
           </div>
         </section>
 
-        {/* ——— Architecture scale ——— */}
-        <section className="rounded-md border border-line bg-surface p-3">
-          <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted">
-            结构规模
-          </h3>
-          <ScaleBlock scale={dashboard.scale} />
-        </section>
-
-        {/* ——— Config topology ——— */}
-        <section className="rounded-md border border-line bg-surface p-3">
-          <div className="mb-1 flex items-center gap-2">
-            <h3 className="text-xs font-semibold uppercase tracking-wide text-muted">
-              配置拓扑
+        <div className="grid items-start gap-3 lg:grid-cols-[1.55fr_1fr]">
+          {/* ——— Architecture scale ——— */}
+          <section className="rounded-md border border-line bg-surface p-3">
+            <h3 className="mb-2 text-xs font-semibold tracking-wide text-accent">
+              结构规模
             </h3>
-            {dashboard.config.maskedValues && (
-              <Badge tone="warning">值已脱敏</Badge>
+            <ScaleBlock scale={dashboard.scale} />
+          </section>
+
+          {/* ——— Config topology ——— */}
+          <section className="rounded-md border border-line bg-surface p-3">
+            <div className="mb-1 flex items-center gap-2">
+              <h3 className="text-xs font-semibold tracking-wide text-accent">
+                配置拓扑
+              </h3>
+              {dashboard.config.maskedValues && (
+                <Badge tone="success" className="ml-auto">值已脱敏</Badge>
+              )}
+            </div>
+            {dashboard.config.topology.length === 0 ? (
+              <p className="text-xs text-muted">—</p>
+            ) : (
+              <ul data-testid="config-topology" className="mt-1 space-y-1">
+                {dashboard.config.topology.map((item: ConfigTopologyItem, idx: number) => (
+                  <li key={`${item.key}-${idx}`}>
+                    <button
+                      type="button"
+                      data-testid="config-item"
+                      onClick={() => onNavigate(item.filePath, item.lineStart ?? 1)}
+                      className="flex w-full items-center gap-2 rounded-md px-1.5 py-1 text-left text-xs text-ink hover:bg-subtle"
+                      title={item.filePath}
+                    >
+                      <span className="min-w-0 flex-1 truncate font-mono">{item.key}</span>
+                      {item.sensitive && (
+                        <Badge tone="danger" className="shrink-0">敏感</Badge>
+                      )}
+                      <span className="shrink-0 font-mono text-muted">—</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
             )}
-          </div>
-          {dashboard.config.topology.length === 0 ? (
-            <p className="text-xs text-muted">—</p>
-          ) : (
-            <ul data-testid="config-topology" className="mt-1 space-y-1">
-              {dashboard.config.topology.map((item: ConfigTopologyItem, idx: number) => (
-                <li key={`${item.key}-${idx}`}>
-                  <button
-                    type="button"
-                    data-testid="config-item"
-                    onClick={() => onNavigate(item.filePath, item.lineStart ?? 1)}
-                    className="flex w-full items-center gap-2 rounded-md px-1.5 py-1 text-left text-xs text-ink hover:bg-subtle"
-                    title={item.filePath}
-                  >
-                    <Badge mono>{item.group}</Badge>
-                    <span className="truncate font-mono">{item.key}</span>
-                    {item.sensitive && (
-                      <Badge tone="danger" className="ml-auto">敏感</Badge>
-                    )}
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
+          </section>
+        </div>
 
         {/* ——— Top core APIs ——— */}
         <section className="rounded-md border border-line bg-surface p-3">

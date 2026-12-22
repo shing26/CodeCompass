@@ -3,8 +3,11 @@ import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import type { RepoQAClient, ChatCitation, ChatTurnResult, ChatPlanCard } from '../client/RepoQAClient';
 import { describeError } from '../client/errorCodes';
+import { statusLabel } from '../client/statusLabel';
 import { PlanCardView } from './PlanCardView';
 import { ConfirmDialog } from './ConfirmDialog';
+import { Badge } from './ui/Badge';
+import type { LlmRuntimeMode, TraceStep } from '../types';
 import type { ChatHintEvent, ChatProgressEvent } from '../../../../packages/contracts/src/index';
 
 /** 改造 3：快捷交互卡片——标题 + 副标题（意图），点击直发请求。 */
@@ -59,6 +62,8 @@ interface ChatEntry {
   planCards?: ChatPlanCard[];
   streaming?: boolean;
   regenerating?: boolean;
+  /** 服务端判定本轮走了本地确定性回退（不依赖模型）。 */
+  fallback?: boolean;
   /** design-c2 — 本轮发送失败；失败块挂在这个 assistant 条目上，不再只靠顶部红条。 */
   failed?: boolean;
   failureMessage?: string;
@@ -306,8 +311,14 @@ export function ChatView(props: {
   /** v1.2.x（R4-19）— 隐私确认后的草稿就绪提示。 */
   draftReady?: boolean;
   onDismissDraftReady?: () => void;
+  /** 最近一次链路解析的静态步骤（与拓扑/Inspector 同源），用于当前链路条。 */
+  traceSteps?: TraceStep[] | null;
+  /** 当前仓库索引物理 commit（Inspector 同源），用于证据 chip。 */
+  repoCommit?: string | null;
+  /** 运行时 LLM 模式：none 时显示离线模式说明。 */
+  llmMode?: LlmRuntimeMode;
 }) {
-  const { client, repoId, repoName, onNavigate, onBackToWorkbench, onSend, onOpenEvolution, initialDraft, onDraftConsumed, modelInfo, onSwitchModel, draftReady, onDismissDraftReady } = props;
+  const { client, repoId, repoName, onNavigate, onBackToWorkbench, onSend, onOpenEvolution, initialDraft, onDraftConsumed, modelInfo, onSwitchModel, draftReady, onDismissDraftReady, traceSteps, repoCommit, llmMode } = props;
   const chatClient = client.chat;
   const [sessions, setSessions] = useState<ChatSessionInfo[]>([]);
   const [activeSession, setActiveSession] = useState<ChatSessionInfo | null>(null);
@@ -586,6 +597,7 @@ export function ChatView(props: {
                   content: done.answer,
                   citations: done.citations,
                   planCards: done.planCards,
+                  fallback: done.fallback,
                   streaming: false,
                   regenerating: false,
                   failed: false,
@@ -675,6 +687,11 @@ export function ChatView(props: {
     taRef.current?.focus();
   }, []);
 
+  const lastAssistantIndex = entries.reduce(
+    (last, entry, index) => (entry.role === 'assistant' ? index : last),
+    -1
+  );
+
   // Issue 23 场景承接（chat-merge Q1）：排障对话由 chat 承接，composer 即入口。
   // v0.27-UI ticket 01：骨架样式补全——这些 chat-* 类名自 chat-merge 起只存在于
   // TSX、全仓 CSS 从未定义（裸 HTML 渲染的根因）。方案=Tailwind 语义 token 落地
@@ -684,25 +701,25 @@ export function ChatView(props: {
     <div className="chat-view flex min-h-0 flex-1 overflow-hidden" data-testid="chat-view">
       {sideOpen && (
         <div
-          className="chat-side-backdrop fixed inset-0 z-30 bg-scrim/30 md:hidden"
+          className="chat-side-backdrop fixed inset-0 z-30 bg-scrim/30"
           data-testid="chat-side-backdrop"
           onClick={() => setSideOpen(false)}
         />
       )}
       <aside
-        className={`chat-side fixed inset-y-0 left-0 z-40 flex w-[280px] shrink-0 flex-col gap-2 border-r border-line bg-surface p-3 transition-transform md:static md:z-auto md:translate-x-0 ${
+        className={`chat-side fixed inset-y-0 left-0 z-40 flex w-[280px] shrink-0 flex-col gap-2 border-r border-line bg-surface p-3 transition-transform ${
           sideOpen ? 'translate-x-0' : '-translate-x-full'
         }`}
       >
         <div className="chat-side-head flex items-center justify-between gap-2">
-          <span className="chat-brand text-sm font-semibold text-ink" data-testid="chat-brand">架构问答</span>
+          <span className="text-sm font-semibold text-ink">会话</span>
           <button
-            className="chat-new shrink-0 rounded-md border border-line px-2 py-1 text-xs text-muted hover:border-accent hover:text-accent disabled:opacity-50"
-            data-testid="chat-new-session"
-            onClick={() => void startSession()}
-            disabled={busy}
+            type="button"
+            className="rounded-md border border-line px-2 py-1 text-xs text-muted hover:border-accent hover:text-accent"
+            onClick={() => setSideOpen(false)}
+            aria-label="关闭会话列表"
           >
-            + 新会话
+            ✕
           </button>
         </div>
         <div className="chat-sessions flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto" data-testid="chat-session-list">
@@ -740,25 +757,61 @@ export function ChatView(props: {
       </aside>
 
       <div className="chat-main flex min-w-0 flex-1 flex-col">
-        <div className="chat-head flex items-center justify-between gap-2 border-b border-line px-3 py-2">
-          <div className="flex min-w-0 items-center gap-2">
-            <button
-              className="chat-side-toggle shrink-0 rounded-md border border-line px-2 py-1 text-xs text-muted hover:border-accent hover:text-accent md:hidden"
-              data-testid="chat-side-toggle"
-              onClick={() => setSideOpen((v) => !v)}
-              aria-label="切换会话列表"
-            >
-              ☰
-            </button>
-            <b data-testid="chat-session-title" className="truncate text-sm text-ink">{activeSession ? activeSession.title : `新会话 · ${repoName}`}</b>
+        <div className="chat-head border-b border-line px-4 py-3">
+          <div className="flex items-start justify-between gap-2">
+            <div className="flex min-w-0 items-center gap-2">
+              <button
+                className="chat-side-toggle shrink-0 rounded-md border border-line bg-surface px-2 py-1 text-xs text-muted hover:border-accent hover:text-accent"
+                data-testid="chat-side-toggle"
+                onClick={() => setSideOpen((v) => !v)}
+                aria-label="切换会话列表"
+              >
+                ☰
+              </button>
+              <h2 data-testid="chat-brand" className="text-lg font-semibold text-ink">
+                架构问答
+              </h2>
+              <Badge tone="success">● 纯本地确定性</Badge>
+              <span data-testid="chat-session-title" className="truncate text-xs text-muted">
+                {activeSession ? activeSession.title : `新会话 · ${repoName}`}
+              </span>
+            </div>
+            <div className="flex shrink-0 items-center gap-2">
+              <button
+                className="chat-new h-8 shrink-0 rounded-md border border-line bg-surface px-3 text-xs text-ink hover:border-accent hover:text-accent disabled:opacity-50"
+                data-testid="chat-new-session"
+                onClick={() => void startSession()}
+                disabled={busy}
+              >
+                新对话
+              </button>
+              <button
+                className="chat-back h-8 shrink-0 rounded-md border border-line bg-surface px-3 text-xs text-muted hover:border-accent hover:text-accent"
+                data-testid="chat-back"
+                onClick={onBackToWorkbench}
+              >
+                ← 返回工作台
+              </button>
+            </div>
           </div>
-          <button
-            className="chat-back shrink-0 rounded-md border border-line px-2 py-1 text-xs text-muted hover:border-accent hover:text-accent"
-            data-testid="chat-back"
-            onClick={onBackToWorkbench}
-          >
-            ← 返回工作台
-          </button>
+          <p className="mt-0.5 text-xs text-muted">
+            {repoName ?? '未选择仓库'} · 回答只引用静态图谱证据
+          </p>
+        </div>
+        <div className="chat-suggestions flex flex-wrap gap-2 px-4 py-2.5">
+          {STARTER_CARDS.map((card) => (
+            <button
+              key={card.title}
+              type="button"
+              data-testid="chat-starter-card"
+              className="rounded-full border border-line bg-surface px-3 py-1 text-xs text-ink transition-colors hover:border-accent hover:text-accent disabled:cursor-default disabled:opacity-50"
+              onClick={() => void send(card.prompt)}
+              disabled={busy}
+              title={card.subtitle}
+            >
+              {card.title}
+            </button>
+          ))}
         </div>
         <div
           className="chat-msgs flex min-h-0 flex-1 overflow-y-auto px-3 py-4"
@@ -776,29 +829,20 @@ export function ChatView(props: {
           {/* spec 布局段：消息列与 composer/空态同一 max-w-3xl 居中语言（review P1-2） */}
           <div className="mx-auto flex w-full max-w-3xl flex-col gap-3">
           {entries.length === 0 && (
-            <div className="chat-empty flex w-full flex-col gap-3 text-center text-sm text-muted">
-              <div>
-                直接提问即可，回答中的每个结论都来自代码事实，点上标证据角标可跳到拓扑查证。引擎只读，改动由你执行。试试：
-              </div>
-              <div className="grid w-full max-w-xl grid-cols-2 gap-2.5">
-                {STARTER_CARDS.map((card) => (
-                  <button
-                    key={card.title}
-                    className="flex flex-col gap-1 rounded-[10px] border border-line bg-elevated px-3.5 py-3 text-left transition-[border-color,transform] duration-150 hover:border-accent hover:-translate-y-px disabled:cursor-default disabled:opacity-50"
-                    data-testid="chat-starter-card"
-                    onClick={() => void send(card.prompt)}
-                    disabled={busy}
-                  >
-                    <span className="font-semibold text-ink">{card.title}</span>
-                    <span className="text-xs text-muted">{card.subtitle}</span>
-                  </button>
-                ))}
-              </div>
+            <div className="chat-empty flex w-full flex-col items-center gap-2 rounded-lg border border-line bg-surface/60 px-4 py-6 text-center text-sm text-muted">
+              <p>直接提问即可，回答中的每个结论都来自代码事实，点上标证据角标可跳到拓扑查证。</p>
+              <p className="text-xs">引擎只读，改动由你执行。</p>
             </div>
           )}
-          {entries.map((entry) => (
+          {entries.map((entry, entryIndex) => {
+            const isLastAssistant =
+              entry.role === 'assistant' && entryIndex === lastAssistantIndex;
+            const chainSteps = isLastAssistant && !entry.streaming ? traceSteps ?? [] : [];
+            const chainVerified =
+              chainSteps.length > 0 && chainSteps.every((step) => step.status === 'VERIFIED');
+            return (
+            <Fragment key={entry.key}>
             <div
-              key={entry.key}
               className={`chat-msg ${entry.role} flex max-w-[85%] flex-col rounded-lg px-3 py-2 text-sm leading-relaxed ${
                 entry.role === 'assistant'
                   ? 'self-start rounded-tl-none border border-line bg-surface text-ink'
@@ -807,6 +851,13 @@ export function ChatView(props: {
             >
               {entry.role === 'assistant' ? (
                 <>
+                  <div className="mb-1.5 flex flex-wrap items-center gap-1.5">
+                    <Badge tone="accent">静态证据</Badge>
+                    {entry.citations && entry.citations.length > 0 && (
+                      <Badge tone="success">✓ 已验证</Badge>
+                    )}
+                    {entry.fallback && <Badge tone="success">本地确定性</Badge>}
+                  </div>
                   {entry.regenerating && entry.streaming && (
                     <div className="chat-regen mb-1 rounded-md bg-warning/15 px-2 py-1 text-xs text-warning" data-testid="chat-regen-banner">
                       回答格式无效，正在重新生成…
@@ -825,6 +876,48 @@ export function ChatView(props: {
                     streaming={entry.streaming}
                     onNavigate={onNavigate}
                   />
+                  {!entry.streaming && !entry.failed && entry.citations && entry.citations.length > 0 && (
+                    <div className="mt-2 flex flex-wrap gap-1.5">
+                      {entry.citations.map((citation) => {
+                        const args = citation.args as {
+                          file?: unknown;
+                          filePath?: unknown;
+                          line?: unknown;
+                          lineStart?: unknown;
+                        };
+                        const file =
+                          typeof args.file === 'string'
+                            ? args.file
+                            : typeof args.filePath === 'string'
+                              ? args.filePath
+                              : null;
+                        const line =
+                          typeof args.line === 'number'
+                            ? args.line
+                            : typeof args.lineStart === 'number'
+                              ? args.lineStart
+                              : null;
+                        return (
+                          <span
+                            key={citation.n}
+                            data-testid="chat-evidence-chip"
+                            className="max-w-full truncate rounded-full bg-subtle px-2 py-0.5 font-mono text-micro text-muted"
+                            title={citation.tool}
+                          >
+                            {file ? `${file}${line ? `:${line}` : ''}` : citation.tool}
+                          </span>
+                        );
+                      })}
+                      {repoCommit && (
+                        <span
+                          data-testid="chat-evidence-commit"
+                          className="rounded-full bg-subtle px-2 py-0.5 font-mono text-micro text-muted"
+                        >
+                          COMMIT {repoCommit.replace(/\+dirty$/, '').slice(0, 7)}
+                        </span>
+                      )}
+                    </div>
+                  )}
                   {entry.failed && !entry.streaming && (
                     <div
                       role="alert"
@@ -865,7 +958,31 @@ export function ChatView(props: {
                 <div className="chat-user-text whitespace-pre-wrap">{entry.content}</div>
               )}
             </div>
-          ))}
+            {isLastAssistant && chainSteps.length > 0 && (
+              <section
+                data-testid="chat-current-chain"
+                className="rounded-lg border border-line bg-surface px-3 py-2"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="text-micro text-muted">
+                      当前链路 · 步骤 1/{chainSteps.length}
+                    </p>
+                    <p className="truncate text-xs font-semibold text-ink">
+                      {chainSteps.map((step) => step.symbol).join(' → ')}
+                    </p>
+                  </div>
+                  <Badge tone={chainVerified ? 'success' : 'warning'}>
+                    {chainVerified
+                      ? '✓ 已验证'
+                      : statusLabel(chainSteps[chainSteps.length - 1].status)}
+                  </Badge>
+                </div>
+              </section>
+            )}
+            </Fragment>
+            );
+          })}
           </div>
         </div>
         {error && <div className="chat-error mx-3 mb-2 rounded-md border border-danger/40 bg-danger/10 px-3 py-2 text-xs text-danger" data-testid="chat-error">{error}</div>}
@@ -890,6 +1007,14 @@ export function ChatView(props: {
             )}
           </div>
         )}
+        {llmMode === 'none' && (
+          <p
+            data-testid="chat-offline-note"
+            className="mx-3 mb-2 rounded-md border border-warning/40 bg-warning/10 px-3 py-1.5 text-xs text-warning"
+          >
+            离线模式：调用链与符号索引由确定性代码分析生成，不依赖 LLM / API Key。
+          </p>
+        )}
         <div className="chat-composer sticky bottom-0 border-t border-line bg-canvas/95 px-3 py-2 backdrop-blur">
           <div className="mx-auto flex w-full max-w-3xl items-end gap-2">
             <textarea
@@ -908,7 +1033,11 @@ export function ChatView(props: {
                   void send();
                 }
               }}
-              placeholder={busy ? '回答中…（可继续输入，结束后再发送）' : '问点什么…（Enter 发送，Shift+Enter 换行）'}
+              placeholder={
+                busy
+                  ? '回答中…（可继续输入，结束后再发送）'
+                  : `问点什么…（架构问答 · ${repoName ?? '未选择仓库'}）`
+              }
               className="min-h-8 max-h-32 flex-1 resize-none rounded-lg border border-line bg-surface px-3 py-2 text-sm text-ink outline-none focus:border-accent"
             />
             {busy ? (
@@ -930,7 +1059,7 @@ export function ChatView(props: {
                 onClick={() => void send()}
                 disabled={!input.trim()}
               >
-                发送
+                提问 →
               </button>
             )}
           </div>

@@ -65,6 +65,10 @@ export interface InspectorProps extends Omit<InspectorState, 'symbolName'> {
   canGoForward: boolean;
   /** Bug-04: narrow viewports render the inspector as an off-canvas drawer. */
   open: boolean;
+  /** Reference layout: the Inspector is a visible desktop column on topology/chat. */
+  persistent?: boolean;
+  /** Chat reference: a pinned local-masking status card closes the column. */
+  showMaskingCard?: boolean;
   /** Close the drawer (mobile); on desktop the close button is hidden. */
   onClose: () => void;
   /** Issue 28: copy the Graph RAG agent context for the current file. */
@@ -141,6 +145,8 @@ export function Inspector({
   canGoBack,
   canGoForward,
   open,
+  persistent = false,
+  showMaskingCard = false,
   onClose,
   onCopyAgentContext,
   onExportHtml,
@@ -290,19 +296,25 @@ export function Inspector({
   return (
     <aside
       data-testid="inspector"
-      className={`fixed inset-y-0 right-0 z-40 flex w-[85vw] max-w-sm flex-col border-l border-line bg-surface transition-transform md:static md:z-auto md:w-[340px] md:shrink-0 md:transition-transform ${
-        open ? 'translate-x-0' : 'translate-x-full md:hidden'
+      className={`fixed inset-y-0 right-0 z-40 flex w-[85vw] max-w-sm flex-col border-l border-line bg-surface transition-transform md:static md:z-auto md:w-[350px] md:shrink-0 md:transition-transform ${
+        persistent
+          ? open
+            ? 'translate-x-0'
+            : 'translate-x-full md:translate-x-0'
+          : open
+            ? 'translate-x-0'
+            : 'translate-x-full md:hidden'
       }`}
     >
       <div className="border-b border-line">
-        <div className="flex items-center justify-between gap-2 px-3 py-1.5">
+        <div className="flex items-center gap-1.5 px-2 py-1.5">
           <div className="flex min-w-0 items-center gap-1">
             <button
               type="button"
               data-testid="inspector-back"
               onClick={onBack}
               disabled={!canGoBack}
-              className="inline-flex min-h-[44px] items-center rounded px-1.5 text-sm text-muted hover:bg-subtle disabled:opacity-30"
+              className="inline-flex h-8 items-center rounded border border-line bg-surface px-2 text-xs text-muted hover:border-accent hover:text-accent disabled:opacity-30"
               aria-label="后退"
             >
               ←
@@ -312,7 +324,7 @@ export function Inspector({
               data-testid="inspector-forward"
               onClick={onForward}
               disabled={!canGoForward}
-              className="inline-flex min-h-[44px] items-center rounded px-1.5 text-sm text-muted hover:bg-subtle disabled:opacity-30"
+              className="inline-flex h-8 items-center rounded border border-line bg-surface px-2 text-xs text-muted hover:border-accent hover:text-accent disabled:opacity-30"
               aria-label="前进"
             >
               →
@@ -320,7 +332,7 @@ export function Inspector({
           </div>
           <span
             data-testid="inspector-file"
-            className="min-w-0 truncate font-mono text-xs text-muted"
+            className="sr-only min-w-0 truncate font-mono text-xs text-muted"
             title={file ?? undefined}
           >
             {file ?? '未打开文件'}
@@ -331,7 +343,7 @@ export function Inspector({
               data-testid="copy-agent-context"
               onClick={handleCopyAgentContext}
               disabled={copying}
-              className="inline-flex min-h-[44px] items-center whitespace-nowrap rounded-md border border-line bg-surface px-2 text-xs text-muted hover:border-accent/40 hover:text-accent disabled:opacity-60"
+              className="ml-auto inline-flex h-8 items-center whitespace-nowrap rounded-md border border-line bg-surface px-2 text-xs text-muted hover:border-accent/40 hover:text-accent disabled:opacity-60"
             >
               {copying ? '复制中…' : '复制 Agent 上下文'}
             </button>
@@ -342,7 +354,7 @@ export function Inspector({
               type="button"
               data-testid="export-html-report"
               onClick={() => void onExportHtml()}
-              className="inline-flex min-h-[44px] items-center whitespace-nowrap rounded-md border border-line bg-surface px-2 text-xs text-muted hover:border-accent/40 hover:text-accent"
+              className="inline-flex h-8 items-center whitespace-nowrap rounded-md border border-line bg-surface px-2 text-xs text-muted hover:border-accent/40 hover:text-accent"
             >
               导出 HTML 报告
             </button>
@@ -352,7 +364,7 @@ export function Inspector({
             data-testid="inspector-close"
             onClick={onClose}
             aria-label="收起检视器"
-            className="inline-flex min-h-[44px] items-center rounded px-1.5 text-sm text-muted hover:bg-subtle md:hidden"
+            className="inline-flex h-8 items-center rounded px-1.5 text-sm text-muted hover:bg-subtle md:hidden"
           >
             ✕
           </button>
@@ -368,7 +380,7 @@ export function Inspector({
                   type="button"
                   data-testid="breadcrumb-repo"
                   onClick={onBackToDashboard}
-                  className="inline-flex min-h-[44px] shrink-0 items-center truncate text-accent hover:underline"
+                  className="inline-flex h-6 shrink-0 items-center truncate text-accent hover:underline"
                   title={repoName}
                 >
                   {repoName}
@@ -382,7 +394,7 @@ export function Inspector({
               type="button"
               data-testid="breadcrumb-file"
               onClick={() => onOpenFile?.(file, 1)}
-              className="inline-flex min-h-[44px] min-w-0 items-center truncate hover:underline"
+              className="inline-flex h-6 min-w-0 items-center truncate hover:underline"
               title={file}
             >
               {file}
@@ -398,7 +410,7 @@ export function Inspector({
                   onClick={() =>
                     onOpenFile?.(file, glow?.line ?? 1, glow?.lineEnd, symbolName)
                   }
-                  className="inline-flex min-h-[44px] shrink-0 items-center truncate font-mono text-ink hover:underline"
+                  className="inline-flex h-6 shrink-0 items-center truncate font-mono text-ink hover:underline"
                 >
                   {symbolName}
                 </button>
@@ -542,6 +554,17 @@ export function Inspector({
             }
           />
         </>
+      )}
+      {showMaskingCard && (
+        <div
+          data-testid="inspector-masking-card"
+          className="mx-3 mb-3 mt-2 shrink-0 rounded-lg border border-success/40 bg-success/5 px-3 py-2"
+        >
+          <p className="flex items-center gap-1.5 text-xs font-medium text-success">
+            <span className="h-1.5 w-1.5 rounded-full bg-success" /> 本地脱敏已开
+          </p>
+          <p className="mt-0.5 text-micro text-muted">复制上下文前 maskSensitiveText 过滤</p>
+        </div>
       )}
     </aside>
   );

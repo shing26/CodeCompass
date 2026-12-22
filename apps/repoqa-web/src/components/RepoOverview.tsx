@@ -130,11 +130,11 @@ export function RepoOverview({
   return (
     <section
       data-testid="repo-overview"
-      className="mx-auto mb-4 max-w-4xl space-y-3 rounded-md border border-line bg-surface p-3"
+      className="mx-auto mb-3 max-w-4xl space-y-2.5 rounded-lg border border-line bg-surface p-3"
     >
       <header>
         <h2 className="text-sm font-semibold text-ink">这仓库是什么</h2>
-        <p className="mt-0.5 text-xs text-muted">
+        <p className="mt-0.5 text-micro text-muted">
           下面全部来自静态代码分析（不调模型、不联网）；点任一入口展开它的确定性调用链。
         </p>
         {dashboard && <HighlightChips highlights={dashboard.techStack.highlights} />}
@@ -159,7 +159,7 @@ export function RepoOverview({
       ) : dashboard ? (
         <>
           <div>
-            <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted">
+            <h3 className="mb-1.5 text-xs font-semibold tracking-wide text-muted">
               结构规模
             </h3>
             <ScaleBlock scale={dashboard.scale} />
@@ -172,7 +172,7 @@ export function RepoOverview({
 
       {/* 枢纽来自 radar，与 dashboard 是两个独立请求——任一挂掉都不牵连另一半。 */}
       <div>
-        <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted">
+        <h3 className="mb-1.5 text-xs font-semibold tracking-wide text-muted">
           {/* v1.2.x（Round5 R5-10）— 口径订正：排序依据是 PageRank（度 + 全图
               随机游走），不是「被调次数」。写「调用密度」与实际排序不符，用户按
               被调数核对会发现非单调。度数只作展示，不作排序依据。 */}
@@ -206,7 +206,7 @@ export function RepoOverview({
                     data-testid="hub-entry"
                     onClick={() => onTraceSymbol(hub.symbol)}
                     title={`PageRank ${hub.pagerank.toFixed(4)}`}
-                    className="flex min-h-[44px] w-full items-center gap-2 rounded-md border border-line px-2 py-1.5 text-left hover:border-accent/40 hover:bg-accent-soft/20"
+                    className="flex min-h-8 w-full items-center gap-2 rounded-md border border-line px-2 py-1 text-left hover:border-accent/40 hover:bg-accent-soft/20"
                   >
                     <span className="truncate font-mono text-xs font-medium text-ink">{hub.symbol}</span>
                     <Badge>{statusLabel(hub.role)}</Badge>

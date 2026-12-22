@@ -34,10 +34,10 @@ export function ScaleBlock({
         <div
           key={key}
           data-testid={`scale-${key}`}
-          className="rounded-md border border-line bg-subtle px-2 py-1.5 text-center"
+          className="rounded-md bg-subtle px-2 py-1 text-center"
         >
-          <div className="text-lg font-semibold text-ink">{scale[key]}</div>
-          <div className="text-xs text-muted">{label}</div>
+          <div className="text-base font-semibold leading-6 text-ink">{scale[key]}</div>
+          <div className="text-micro text-muted">{label}</div>
         </div>
       ))}
     </div>

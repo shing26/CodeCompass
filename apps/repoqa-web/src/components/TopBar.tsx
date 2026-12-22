@@ -218,7 +218,7 @@ export function TopBar({
 
   return (
     <>
-    <header className="flex min-h-12 flex-wrap items-center gap-x-2 gap-y-1 border-b border-subtle bg-surface px-2 py-1 sm:gap-x-3 sm:px-3">
+    <header className="flex h-12 shrink-0 items-center gap-2 border-b border-line bg-surface px-2">
       <div className="order-1 flex min-w-0 flex-1 items-center gap-2 sm:gap-2.5">
         <button
           type="button"
@@ -232,16 +232,16 @@ export function TopBar({
         </button>
         <div
           data-testid="brand-logo"
-          className="flex h-8 shrink-0 items-center gap-2 rounded-md border border-line bg-subtle px-2 max-sm:hidden"
+          className="flex h-8 shrink-0 items-center gap-2 max-sm:hidden"
         >
-          <span className="grid h-4 w-4 place-items-center rounded-sm bg-accent text-micro font-bold text-on-accent">
+          <span className="grid h-6 w-6 place-items-center rounded-md bg-accent text-micro font-bold text-on-accent">
             CC
           </span>
-          <span className="hidden text-xs font-semibold text-ink lg:inline">CodeCompass</span>
+          <span className="text-sm font-semibold text-ink">CodeCompass</span>
         </div>
         <select
           data-testid="repo-select"
-          className="h-8 min-w-0 max-w-[42vw] truncate rounded-md border border-line bg-surface px-2 text-sm text-ink outline-none focus:border-accent sm:max-w-[260px]"
+          className="h-8 w-36 min-w-0 truncate rounded-md border border-line bg-surface px-2 text-xs text-ink outline-none focus:border-accent"
           value={currentRepo?.id ?? ''}
           onChange={(e) => onSelectRepo(e.target.value)}
         >
@@ -266,7 +266,7 @@ export function TopBar({
           data-testid="open-import"
           onClick={() => setShowImport(true)}
           aria-label="导入仓库"
-          className="h-8 shrink-0 rounded-md bg-accent px-2 text-sm font-medium text-on-accent hover:bg-accent/90 sm:px-3"
+          className="h-8 shrink-0 rounded-md bg-accent px-3 text-xs font-semibold text-on-accent hover:bg-accent/90"
         >
           导入仓库
         </button>
@@ -291,7 +291,7 @@ export function TopBar({
               onClick={() => setMenuOpen((v) => !v)}
               aria-label="更多操作"
               aria-expanded={menuOpen}
-              className="grid h-8 w-8 place-items-center rounded-md border border-line text-sm text-muted hover:border-accent hover:text-accent"
+              className="grid h-8 w-8 place-items-center rounded-md border border-line bg-surface text-sm text-muted hover:border-accent hover:text-accent"
             >
               ⋯
             </button>
@@ -406,7 +406,7 @@ export function TopBar({
             engine/repoqa-masking.ts 的 13 条 pattern 归纳。 */}
         {/* 未选库时收起维护者配置：模型切换、脱敏规则摘要、上下文复制只在有库时可用。 */}
         {currentRepo && (
-        <div className="relative hidden shrink-0 xl:inline-flex">
+        <div className="relative hidden shrink-0">
           <span
             data-testid="masked-badge"
             role="button"
@@ -446,7 +446,7 @@ export function TopBar({
             （chat/evolve 的 LLM 调用即时生效）。 */}
         {currentRepo && (
         <>
-        <div className="relative shrink-0">
+        <div className="relative hidden shrink-0">
           <button
             type="button"
             data-testid="topbar-model"
@@ -507,7 +507,7 @@ export function TopBar({
             role="alert"
             data-testid="topbar-model-error"
             title={modelError}
-            className="max-w-44 shrink-0 truncate rounded-md border border-danger/40 bg-danger/10 px-2 py-1 text-micro text-danger"
+            className="hidden max-w-44 shrink-0 truncate rounded-md border border-danger/40 bg-danger/10 px-2 py-1 text-micro text-danger"
           >
             {modelError}
           </div>
@@ -521,7 +521,7 @@ export function TopBar({
           onClick={toggleTheme}
           aria-label={theme === 'cyber' ? '切换到清爽主题' : '切换到赛博主题'}
           title={theme === 'cyber' ? '切换到清爽主题' : '切换到赛博主题'}
-          className="h-8 shrink-0 rounded-md border border-line px-2 text-xs font-medium text-muted hover:border-accent hover:text-accent"
+          className="hidden h-8 shrink-0 rounded-md border border-line px-2 text-xs font-medium text-muted hover:border-accent hover:text-accent"
         >
           <span aria-hidden className="sm:hidden">
             {theme === 'cyber' ? '🌙' : '☀️'}
@@ -537,8 +537,8 @@ export function TopBar({
           aria-label="复制 Agent 上下文"
           className={`h-8 shrink-0 rounded-md px-2.5 text-xs font-medium transition-colors disabled:opacity-50 xl:px-3 ${
             copied
-              ? 'bg-success text-on-success'
-              : 'bg-accent text-on-accent hover:bg-accent/90'
+              ? 'bg-success/15 text-success'
+              : 'bg-accent-soft text-accent hover:bg-accent-soft/80'
           }`}
         >
           {copied ? '已复制' : (
@@ -558,7 +558,7 @@ export function TopBar({
       <nav
         data-testid="workbench-tabs"
         aria-label="工作台视图"
-        className="order-3 flex w-full flex-wrap items-center gap-0.5 rounded-md border border-line bg-subtle p-0.5 xl:order-2 xl:w-auto xl:shrink-0"
+        className="order-3 flex items-center gap-0.5 rounded-md border border-line bg-subtle p-0.5 xl:order-2 xl:w-auto xl:shrink-0"
       >
         {TABS.map((tab) => (
           <button

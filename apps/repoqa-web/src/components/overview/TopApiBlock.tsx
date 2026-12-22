@@ -24,7 +24,7 @@ export function TopApiBlock({
   const hidden = apis.length - shown.length;
   return (
     <div>
-      <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted">{title}</h3>
+      <h3 className="mb-1.5 text-xs font-semibold tracking-wide text-muted">{title}</h3>
       {shown.length === 0 ? (
         // R5-13：空榜不再是裸「—」。只陈述确定性事实——引擎支持哪几类入口注册、
         // 空榜可能意味着什么，不猜测具体原因。
@@ -33,14 +33,14 @@ export function TopApiBlock({
           这个仓库可能不是 Web 服务，或入口在静态图谱里没有可识别的注册点。
         </p>
       ) : (
-        <ul data-testid="top-apis" className="space-y-1.5">
+        <ul data-testid="top-apis" className="space-y-1">
           {shown.map((api: TopApiEntry, idx: number) => (
             <li key={`${api.name}-${idx}`}>
               <button
                 type="button"
                 data-testid="api-entry"
                 onClick={() => onTrace(api)}
-                className="w-full rounded-md border border-line px-2.5 py-2 text-left hover:border-accent/40 hover:bg-accent-soft/20"
+                className="w-full rounded-md border border-line px-2.5 py-1.5 text-left hover:border-accent/40 hover:bg-accent-soft/20"
               >
                 <div className="flex items-center gap-2">
                   <span className="truncate font-mono text-sm font-medium text-ink">{api.name}</span>

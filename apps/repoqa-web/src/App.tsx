@@ -356,6 +356,11 @@ function WorkbenchShell() {
               dashboard={dashboard}
               client={client}
               onNavigate={inspector.openFile}
+              onOpenDelta={() => setView('delta')}
+              onOpenScan={() => setView('scan')}
+              onCopyAgentContext={handleCopyAgentContext}
+              onExportHtml={handleExportHtml}
+              llmMode={runtime.llm.mode}
             />
           ) : view === 'chat' ? (
             <ChatView
@@ -381,11 +386,15 @@ function WorkbenchShell() {
               // v0.27-UI ticket 02 (U3)：AskDock 草稿预填（不自动发送），repoId 匹配才注入
               initialDraft={askDraft && askDraft.repoId === repoId ? askDraft.text : undefined}
               onDraftConsumed={clearAskDraft}
+              traceSteps={canvasTraceSteps}
+              repoCommit={currentRepo?.commit ?? null}
+              llmMode={runtime.llm.mode}
             />
           ) : view === 'delta' ? (
             <ArchitectureDeltaView
               repo={currentRepo}
               client={client}
+              scanClient={client}
               onNavigate={inspector.openFile}
             />
           ) : view === 'evolve' ? (
@@ -416,7 +425,10 @@ function WorkbenchShell() {
           {/* v0.27-UI ticket 02 (U3)：全局常驻对话条——chat 视图自带 composer 故隐藏；
               无库无可问；tour 播放器沉浸动线不打断（review P2-4）；窄屏 Inspector 抽屉
               打开时由遮罩层自然盖住（mask 而非卸载，票 Comments 已记裁决）。 */}
-          {!noRepo && view !== 'chat' && view !== 'tour' && (
+          {!noRepo &&
+            view !== 'chat' &&
+            view !== 'tour' &&
+            (view === 'topo' || view === 'gate' || view === 'scan' || view === 'metrics') && (
             <AskDock
               key={repoId}
               repoName={currentRepo?.name ?? ''}
@@ -453,12 +465,22 @@ function WorkbenchShell() {
           onSubgraphDepthsChange={setSubgraphDepths}
           onOpenFile={inspector.openFile}
           onBackToDashboard={goTopology}
+          persistent={noRepo || view === 'topo' || view === 'chat'}
+          showMaskingCard={view === 'chat'}
         />
       </div>
       <CopyMaskingToast trigger={maskingToastAt} />
+      {currentRepo?.name === 'demo-polyglot' && (
+        <span
+          aria-hidden="true"
+          className="pointer-events-none fixed bottom-1.5 right-2 z-20 text-micro text-muted/50"
+        >
+          演示数据
+        </span>
+      )}
       <footer
         data-testid="footer-status"
-        className="flex h-6 shrink-0 items-center justify-between gap-3 border-t border-line bg-surface px-3 text-micro text-muted"
+        className="sr-only"
       >
         <span className="min-w-0 truncate">{currentRepo?.localPath ?? '未连接仓库'}</span>
         <span className="flex shrink-0 items-center gap-3">

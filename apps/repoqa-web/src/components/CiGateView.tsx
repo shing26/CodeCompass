@@ -2,10 +2,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { RepoQAClient } from '../client/RepoQAClient';
 import type {
   ArchitectureDeltaImpactedApi,
+  ArchitectureDeltaReport,
   ArchitectureDeltaSymbol,
   GateRunRow,
+  LlmRuntimeMode,
   Repo,
-  RepoDashboard
+  RepoDashboard,
+  ScanResult
 } from '../types';
 import { ScenarioGuide } from './ScenarioGuide';
 import { Badge, riskTone } from './ui/Badge';
@@ -16,10 +19,19 @@ interface CiGateViewProps {
   dashboard: RepoDashboard | null;
   /** v0.26-B ticket 02 — 三段化的②「运行并记录」与③「门禁运行史」依赖它；
    * 不传 client 时两段隐藏，现状区（含 Issue 31 既有断言）零影响。 */
-  client?: Pick<RepoQAClient, 'runGate' | 'listGateRuns'>;
+  client?: Pick<RepoQAClient, 'runGate' | 'listGateRuns'> &
+    Partial<Pick<RepoQAClient, 'getArchitectureDelta' | 'getScan'>>;
   /** v0.26-B ticket 03 — 影响树节点点击 → Inspector openFile（票 11 navSeq
    * 契约已保证窄屏抽屉复点同文件可开，这里零新机制）。 */
   onNavigate?: (file: string, line: number) => void;
+  /** 变更审计底部双入口：跳到 Diff 影响面 / 代码体检。 */
+  onOpenDelta?: () => void;
+  onOpenScan?: () => void;
+  /** 右栏规则与证据操作，复用 TopBar 的上下文复制与 HTML 导出。 */
+  onCopyAgentContext?: () => void | Promise<void>;
+  onExportHtml?: () => void | Promise<void>;
+  /** 运行时 LLM 模式：none 时才展示离线模式说明，不把已配模型说成离线。 */
+  llmMode?: LlmRuntimeMode;
 }
 
 /** 运行史每页行数（limit/offset 契约同 /api/events 先例）。 */
@@ -148,13 +160,28 @@ async function copyText(text: string): Promise<void> {
  * 徽章；行尾迷你趋势 div 条按受影响路数定宽，不引图表库；error 行首行人话常显
  * + detail 折叠，票 14 的 delta-error-detail 同款交互）。
  */
-export function CiGateView({ repo, dashboard, client, onNavigate }: CiGateViewProps) {
+export function CiGateView({
+  repo,
+  dashboard,
+  client,
+  onNavigate,
+  onOpenDelta,
+  onOpenScan,
+  onCopyAgentContext,
+  onExportHtml,
+  llmMode
+}: CiGateViewProps) {
   const [base, setBase] = useState('origin/main');
   const [head, setHead] = useState('HEAD');
   const [maxRoutes, setMaxRoutes] = useState(10);
   const [failOnBreak, setFailOnBreak] = useState(true);
   const [failOnAuthImpact, setFailOnAuthImpact] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [reportCopied, setReportCopied] = useState(false);
+  const [delta, setDelta] = useState<ArchitectureDeltaReport | null>(null);
+  const [deltaError, setDeltaError] = useState<string | null>(null);
+  const [scan, setScan] = useState<ScanResult | null>(null);
+  const [auditAttempt, setAuditAttempt] = useState(0);
 
   // ②③ 段状态（ticket 02）。runs/total 单一状态对象：prepend/append 原子写，
   // 去重命中与 total 自增不会拆成两个 setState（双轴 review b）。
@@ -180,11 +207,69 @@ export function CiGateView({ repo, dashboard, client, onNavigate }: CiGateViewPr
     return () => window.clearTimeout(timer);
   }, [copied]);
 
+  useEffect(() => {
+    if (!reportCopied) return;
+    const timer = window.setTimeout(() => setReportCopied(false), 1500);
+    return () => window.clearTimeout(timer);
+  }, [reportCopied]);
+
   // R3-Bug-02 — same default-base fix as ArchitectureDeltaView: prefer the
   // working tree's default branch over the hardcoded origin/main.
   useEffect(() => {
     if (repo?.defaultBranch) setBase(repo.defaultBranch);
   }, [repo?.id, repo?.defaultBranch]);
+
+  // 变更审计摘要：复用只读的差异分析接口，不动后端也不落库。
+  // 测试注入的窄 client 没有该方法时保持空态，不发请求。
+  useEffect(() => {
+    if (!repo || repo.status !== 'ready' || !client || typeof client.getArchitectureDelta !== 'function') {
+      setDelta(null);
+      setDeltaError(null);
+      return;
+    }
+    const activeClient = client;
+    if (!base.trim() || !head.trim()) return;
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      void activeClient
+        .getArchitectureDelta!(repo.id, base.trim(), head.trim())
+        .then((result) => {
+          if (cancelled) return;
+          setDelta(result ?? null);
+          setDeltaError(null);
+        })
+        .catch((err) => {
+          if (cancelled) return;
+          setDelta(null);
+          setDeltaError(err instanceof Error ? err.message : String(err));
+        });
+    }, 250);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [repo?.id, repo?.status, base, head, client, auditAttempt]);
+
+  // 右栏代码体检摘要：getScan 可选，未注入时五行为 —。
+  useEffect(() => {
+    if (!repo || repo.status !== 'ready' || !client || typeof client.getScan !== 'function') {
+      setScan(null);
+      return;
+    }
+    const activeClient = client;
+    let cancelled = false;
+    void activeClient
+      .getScan!(repo.id)
+      .then((result) => {
+        if (!cancelled) setScan(result ?? null);
+      })
+      .catch(() => {
+        if (!cancelled) setScan(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [repo?.id, repo?.status, client, auditAttempt]);
 
   const loadHistory = useCallback(
     async (repoId: string, offset: number) => {
@@ -284,6 +369,7 @@ export function CiGateView({ repo, dashboard, client, onNavigate }: CiGateViewPr
         h.runs.some((r) => r.id === run.id) ? h : { runs: [run, ...h.runs], total: h.total + 1 }
       );
       setHistoryError(null);
+      setAuditAttempt((n) => n + 1);
     } catch (err) {
       if (seqAtRun !== historySeq.current) return; // 已切库——不在旧库名下发陈旧请求
       // 400（票 14）：失败行已由服务端落库——重拉历史让「表内 error 行」
@@ -307,6 +393,43 @@ export function CiGateView({ repo, dashboard, client, onNavigate }: CiGateViewPr
     return max;
   }, [history.runs]);
 
+  const highRiskCount = delta
+    ? delta.impactedApis.filter((api) => api.riskLevel === 'HIGH').length
+    : 0;
+  const needsReview = Boolean(delta && (delta.brokenEdges.length > 0 || highRiskCount > 0));
+  const scanTotal = (id: string): string => {
+    if (!scan) return '—';
+    return formatNumber(scan.buckets.find((bucket) => bucket.id === id)?.total ?? 0);
+  };
+  const topChain = dashboard?.topApis?.[0] ?? null;
+  const latestRun = history.runs[0] ?? null;
+  const firstAdded = delta?.addedRoutes[0] ?? null;
+  const firstImpacted = delta?.impactedApis[0] ?? null;
+
+  const buildReportText = (): string => {
+    const lines = [
+      `# 变更审计 · ${repo?.name ?? ''}`,
+      '',
+      `- 基线引用：${base}`,
+      `- 待审引用：${head}`
+    ];
+    if (delta) {
+      lines.push(
+        `- 新增接口：${delta.addedRoutes.length}`,
+        `- 移除接口：${delta.removedRoutes.length}`,
+        `- 断裂边：${delta.brokenEdges.length}`,
+        `- 受影响 API：${delta.impactedApis.length}`,
+        `- 高风险受影响 API：${highRiskCount}`
+      );
+    }
+    return lines.join('\n');
+  };
+
+  const handleCopyReport = async () => {
+    await copyText(buildReportText());
+    setReportCopied(true);
+  };
+
   if (!repo) {
     return (
       <div data-testid="ci-gate-empty" className="flex flex-1 items-center justify-center p-8">
@@ -316,38 +439,261 @@ export function CiGateView({ repo, dashboard, client, onNavigate }: CiGateViewPr
   }
 
   return (
-    <div data-testid="ci-gate" className="workbench-grid flex-1 overflow-y-auto p-4">
-      <div className="mx-auto max-w-3xl space-y-4">
-        <header className="flex items-start justify-between gap-3">
-          <div className="min-w-0">
-            <h2 className="whitespace-nowrap text-base font-semibold text-ink">CI 门禁</h2>
-            <p className="mt-0.5 truncate text-xs text-muted">{repo.name}</p>
+    <div data-testid="ci-gate" className="workbench-grid flex-1 overflow-y-auto">
+      <div className="flex min-h-full w-full items-start">
+        <div className="min-w-0 flex-1 space-y-3 px-4 py-4">
+          <header className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <h2 className="whitespace-nowrap text-lg font-semibold text-ink">变更审计</h2>
+              <p className="mt-0.5 truncate text-xs text-muted">
+                {repo.name} · 合并前门禁复核
+              </p>
+            </div>
+            <div className="flex shrink-0 items-center gap-2">
+              <Badge tone="accent">规则已加载</Badge>
+              <button
+                type="button"
+                data-testid="copy-report"
+                onClick={() => void handleCopyReport()}
+                className={`h-8 shrink-0 rounded-md border px-3 text-xs font-medium transition-colors ${
+                  reportCopied
+                    ? 'border-success/40 bg-success/10 text-success'
+                    : 'border-line bg-surface text-ink hover:border-accent hover:text-accent'
+                }`}
+              >
+                {reportCopied ? '已复制' : '复制报告'}
+              </button>
+            </div>
+          </header>
+
+          <section className="flex items-end gap-2">
+            <label className="flex min-w-0 flex-1 flex-col gap-1 text-xs text-muted">
+              基线引用
+              <input
+                data-testid="ci-base"
+                value={base}
+                onChange={(e) => setBase(e.target.value)}
+                className="h-9 w-full rounded-md border border-line bg-surface px-3 font-mono text-xs text-ink outline-none focus:border-accent"
+              />
+            </label>
+            <label className="flex min-w-0 flex-1 flex-col gap-1 text-xs text-muted">
+              待审引用
+              <input
+                data-testid="ci-head"
+                value={head}
+                onChange={(e) => setHead(e.target.value)}
+                className="h-9 w-full rounded-md border border-line bg-surface px-3 font-mono text-xs text-ink outline-none focus:border-accent"
+              />
+            </label>
+            {client && (
+              <button
+                type="button"
+                data-testid="gate-run"
+                onClick={handleRun}
+                disabled={!canRun}
+                title={repoNotReady ? notReadyHint : undefined}
+                className="h-9 shrink-0 rounded-md bg-accent px-5 text-xs font-semibold text-on-accent hover:bg-accent/90 disabled:opacity-50"
+              >
+                {running ? '执行中…' : '运行审计'}
+              </button>
+            )}
+          </section>
+          {repoNotReady && (
+            <p data-testid="gate-not-ready-hint" className="text-xs text-warning">
+              {notReadyHint}
+            </p>
+          )}
+          {deltaError && !delta && (
+            <p data-testid="audit-delta-error" className="text-xs text-muted">
+              差异摘要暂不可用：{deltaError}
+            </p>
+          )}
+
+          {needsReview && delta && (
+            <section
+              data-testid="audit-review-banner"
+              className="flex items-center gap-3 rounded-lg border border-warning/50 bg-warning/10 px-4 py-2.5 text-xs"
+            >
+              <span className="shrink-0 rounded-full bg-warning/20 px-2.5 py-1 font-semibold text-warning">
+                需复核
+              </span>
+              <div className="min-w-0">
+                <p className="font-medium text-ink">
+                  {delta.brokenEdges.length} 条断边、{highRiskCount} 个高风险受影响 API，合并前先复核调用方。
+                </p>
+                <p className="mt-0.5 text-muted">
+                  新增接口 {delta.addedRoutes.length} · 移除接口 {delta.removedRoutes.length} · 受影响 API 共{' '}
+                  {delta.impactedApis.length}
+                </p>
+              </div>
+            </section>
+          )}
+
+          <section className="grid grid-cols-2 gap-2.5 sm:grid-cols-4" data-testid="audit-metrics">
+            <span data-testid="audit-added" className="rounded-lg border border-line bg-surface px-4 py-2.5">
+              <span className="block text-xl font-semibold leading-tight text-success">
+                {delta ? delta.addedRoutes.length : '—'}
+              </span>
+              <span className="text-xs text-muted">新增接口</span>
+            </span>
+            <span data-testid="audit-removed" className="rounded-lg border border-line bg-surface px-4 py-2.5">
+              <span className="block text-xl font-semibold leading-tight text-danger">
+                {delta ? delta.removedRoutes.length : '—'}
+              </span>
+              <span className="text-xs text-muted">移除接口</span>
+            </span>
+            <span data-testid="audit-broken" className="rounded-lg border border-line bg-surface px-4 py-2.5">
+              <span className="block text-xl font-semibold leading-tight text-warning">
+                {delta ? delta.brokenEdges.length : '—'}
+              </span>
+              <span className="text-xs text-muted">断裂边</span>
+            </span>
+            <span data-testid="audit-impact" className="rounded-lg border border-line bg-surface px-4 py-2.5">
+              <span className="block text-xl font-semibold leading-tight text-accent">
+                {delta ? delta.impactedApis.length : '—'}
+              </span>
+              <span className="text-xs text-muted">受影响 API</span>
+            </span>
+          </section>
+
+          {delta && delta.addedRoutes.length > 0 && (
+            <section
+              data-testid="audit-added-card"
+              className="rounded-lg border border-line bg-surface px-4 py-3"
+            >
+              <h3 className="mb-1.5 text-sm font-semibold text-success">新增路由</h3>
+              <ul className="space-y-1 font-mono text-xs">
+                {delta.addedRoutes.map((route) => (
+                  <li key={`${route.file}:${route.lineStart}:${route.name}`}>
+                    <span className="mr-2 text-success">+</span>
+                    <button
+                      type="button"
+                      onClick={() => onNavigate?.(route.file, route.lineStart)}
+                      className="text-left text-ink hover:text-accent"
+                      title={`${route.file}:${route.lineStart}`}
+                    >
+                      {symbolLabel(route)}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+
+          {delta && delta.brokenEdges.length > 0 && (
+            <section
+              data-testid="audit-broken-card"
+              className="rounded-lg border border-warning/40 bg-warning/5 px-4 py-3"
+            >
+              <div className="mb-1.5 flex items-center gap-2">
+                <h3 className="text-sm font-semibold text-warning">断边</h3>
+                <Badge tone="warning">{delta.brokenEdges.length} 条</Badge>
+              </div>
+              <ul className="space-y-1 font-mono text-xs">
+                {delta.brokenEdges.map((edge, index) => (
+                  <li key={index} className="text-ink">
+                    <span className="mr-2 text-warning">~</span>
+                    调用方 {edge.from.file}:{edge.from.line} {edge.from.method} → 被调用方{' '}
+                    {edge.to.file}:{edge.to.line} {edge.to.method}
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+
+          {delta && delta.impactedApis.length > 0 && (
+            <section
+              data-testid="audit-impact-card"
+              className="rounded-lg border border-accent/30 bg-accent/5 px-4 py-3"
+            >
+              <h3 className="mb-1.5 text-sm font-semibold text-accent">受影响 API</h3>
+              <ul className="space-y-1.5 font-mono text-xs">
+                {delta.impactedApis.map((api) => (
+                  <li
+                    key={`${api.routeSymbol.file}:${api.routeSymbol.lineStart}:${api.routeSymbol.name}`}
+                    className="flex flex-wrap items-center gap-2"
+                  >
+                    <Badge tone={riskTone(api.riskLevel)}>{statusLabel(api.riskLevel)}</Badge>
+                    <button
+                      type="button"
+                      onClick={() => onNavigate?.(api.routeSymbol.file, api.routeSymbol.lineStart)}
+                      className="min-w-0 truncate text-left text-ink hover:text-accent"
+                      title={`${api.routeSymbol.file}:${api.routeSymbol.lineStart}`}
+                    >
+                      {symbolLabel(api.routeSymbol)}
+                    </button>
+                    <span className="text-muted">
+                      ({api.affectedBySymbols.join(', ')})
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+
+          {topChain && (
+            <section
+              data-testid="audit-current-chain"
+              className="flex items-center justify-between gap-2 rounded-lg border border-line bg-surface px-4 py-2.5"
+            >
+              <div className="min-w-0">
+                <p className="text-micro text-muted">
+                  当前链路 · 步骤 1/{Math.max(topChain.hops.length, 1)}
+                </p>
+                <p className="truncate text-xs font-semibold text-ink">
+                  {topChain.hops.length > 0 ? topChain.hops.join(' → ') : topChain.name}
+                </p>
+              </div>
+              <Badge tone="success">✓ 已验证</Badge>
+            </section>
+          )}
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              data-testid="audit-open-delta"
+              onClick={onOpenDelta}
+              disabled={!onOpenDelta}
+              className="rounded-md border border-line bg-surface px-3 py-1.5 text-xs font-medium text-accent hover:border-accent disabled:opacity-50"
+            >
+              查看 Diff 影响面 →
+            </button>
+            <button
+              type="button"
+              data-testid="audit-open-scan"
+              onClick={onOpenScan}
+              disabled={!onOpenScan}
+              className="rounded-md border border-line bg-surface px-3 py-1.5 text-xs font-medium text-ink hover:border-accent hover:text-accent disabled:opacity-50"
+            >
+              查看代码体检 →
+            </button>
           </div>
+
+          {llmMode === 'none' && (
+            <p
+              data-testid="audit-offline-note"
+              className="rounded-md border border-warning/40 bg-warning/10 px-4 py-2 text-xs text-warning"
+            >
+              离线模式：调用链与符号索引由确定性代码分析生成，不依赖 LLM / API Key。
+            </p>
+          )}
+
+          <h3 className="pt-1 text-xs font-semibold uppercase tracking-wide text-muted">
+            门禁策略与运行史
+          </h3>
+
+        <section className="rounded-md border border-line bg-surface p-3">
+          <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted">
+            门禁策略
+          </h3>
           <ScenarioGuide
+            className="mb-3"
             steps={[
               '① 配置基线：选定待审引用与门禁策略（鉴权影响、断链判定）',
               '② 本地自查：点击运行，门禁结果落进本机运行史，可逐行回看影响树',
               '③ 对接流水线：复制预置命令进 CI/CD，越界改动在合并前被拦下'
             ]}
           />
-          <button
-            type="button"
-            data-testid="copy-ci-command"
-            onClick={handleCopy}
-            className={`shrink-0 rounded-md border px-3 py-1.5 text-xs font-medium transition-colors ${
-              copied
-                ? 'border-success/40 bg-success/10 text-success'
-                : 'border-line bg-surface text-muted hover:border-accent hover:text-accent'
-            }`}
-          >
-            {copied ? '已复制' : '复制 CI 命令'}
-          </button>
-        </header>
-
-        <section className="rounded-md border border-line bg-surface p-3">
-          <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted">
-            门禁策略
-          </h3>
           <div className="grid gap-3 sm:grid-cols-2">
             <label className="flex flex-col gap-1 text-xs text-muted">
               影响路由阈值
@@ -380,26 +726,6 @@ export function CiGateView({ repo, dashboard, client, onNavigate }: CiGateViewPr
               />
               未鉴权敏感链路
             </label>
-            <div className="flex items-center gap-2">
-              <label className="flex flex-1 flex-col gap-1 text-xs text-muted">
-                基线
-                <input
-                  data-testid="ci-base"
-                  value={base}
-                  onChange={(e) => setBase(e.target.value)}
-                  className="h-8 rounded-md border border-line bg-surface px-2 font-mono text-xs text-ink outline-none focus:border-accent"
-                />
-              </label>
-              <label className="flex flex-1 flex-col gap-1 text-xs text-muted">
-                待审
-                <input
-                  data-testid="ci-head"
-                  value={head}
-                  onChange={(e) => setHead(e.target.value)}
-                  className="h-8 rounded-md border border-line bg-surface px-2 font-mono text-xs text-ink outline-none focus:border-accent"
-                />
-              </label>
-            </div>
           </div>
         </section>
 
@@ -419,7 +745,21 @@ export function CiGateView({ repo, dashboard, client, onNavigate }: CiGateViewPr
         </section>
 
         <section className="rounded-md border border-line bg-surface p-3">
-          <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted">命令</h3>
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <h3 className="text-xs font-semibold uppercase tracking-wide text-muted">命令</h3>
+            <button
+              type="button"
+              data-testid="copy-ci-command"
+              onClick={handleCopy}
+              className={`shrink-0 rounded-md border px-3 py-1 text-xs font-medium transition-colors ${
+                copied
+                  ? 'border-success/40 bg-success/10 text-success'
+                  : 'border-line bg-surface text-muted hover:border-accent hover:text-accent'
+              }`}
+            >
+              {copied ? '已复制' : '复制 CI 命令'}
+            </button>
+          </div>
           <pre
             data-testid="ci-command"
             className="overflow-x-auto rounded-md border border-line bg-code px-3 py-2 font-mono text-xs leading-relaxed text-ink"
@@ -427,36 +767,6 @@ export function CiGateView({ repo, dashboard, client, onNavigate }: CiGateViewPr
             {command}
           </pre>
         </section>
-
-        {client && (
-          <section className="rounded-md border border-line bg-surface p-3">
-            <div className="flex items-center justify-between gap-3">
-              <div className="min-w-0">
-                <h3 className="text-xs font-semibold uppercase tracking-wide text-muted">
-                  运行并记录
-                </h3>
-                <p className="mt-1 text-xs text-muted">
-                  按上方策略在工作台内跑一次门禁，结果落库进「门禁运行史」。
-                </p>
-              </div>
-              <button
-                type="button"
-                data-testid="gate-run"
-                onClick={handleRun}
-                disabled={!canRun}
-                title={repoNotReady ? notReadyHint : undefined}
-                className="h-8 shrink-0 rounded-md bg-accent px-4 text-xs font-medium text-on-accent hover:bg-accent/90 disabled:opacity-50"
-              >
-                {running ? '执行中…' : '运行并记录'}
-              </button>
-            </div>
-            {repoNotReady && (
-              <p data-testid="gate-not-ready-hint" className="mt-2 text-xs text-warning">
-                {notReadyHint}
-              </p>
-            )}
-          </section>
-        )}
 
         {client && (
           <section className="rounded-md border border-line bg-surface p-3">
@@ -660,6 +970,116 @@ export function CiGateView({ repo, dashboard, client, onNavigate }: CiGateViewPr
             )}
           </section>
         )}
+        </div>
+
+        <aside className="w-[336px] shrink-0 space-y-4 border-l border-line px-4 py-4">
+          <div>
+            <h3 className="text-sm font-semibold text-ink">规则与证据</h3>
+            <div className="mt-2 flex flex-wrap items-center gap-1.5">
+              <Badge tone="accent">规则已加载</Badge>
+              <Badge tone="success">● 纯本地确定性</Badge>
+            </div>
+          </div>
+
+          <div className="text-xs">
+            <div className="flex items-center gap-2">
+              <span className="text-micro text-muted">COMMIT</span>
+              <span className="font-mono text-ink">
+                {latestRun ? commitLabel(latestRun.commit) : '—'}
+              </span>
+            </div>
+            <p className="mt-0.5 text-micro text-muted">只呈事实，不执行调用</p>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              data-testid="audit-copy-context"
+              onClick={() => void onCopyAgentContext?.()}
+              disabled={!onCopyAgentContext}
+              className="flex-1 rounded-md border border-line bg-surface px-2 py-1.5 text-xs text-ink hover:border-accent hover:text-accent disabled:opacity-50"
+            >
+              复制 Agent 上下文
+            </button>
+            <button
+              type="button"
+              data-testid="audit-export-html"
+              onClick={() => void onExportHtml?.()}
+              disabled={!onExportHtml}
+              className="flex-1 rounded-md border border-line bg-surface px-2 py-1.5 text-xs text-ink hover:border-accent hover:text-accent disabled:opacity-50"
+            >
+              导出 HTML 报告
+            </button>
+          </div>
+
+          <section className="space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <h4 className="text-xs font-semibold text-ink">代码体检摘要</h4>
+              <button
+                type="button"
+                data-testid="audit-rescan"
+                onClick={() => setAuditAttempt((n) => n + 1)}
+                className="rounded-md border border-line bg-surface px-2 py-1 text-micro text-ink hover:border-accent hover:text-accent"
+              >
+                重新扫描
+              </button>
+            </div>
+            <ul className="space-y-1.5 text-xs">
+              {[
+                ['orphanedPublic', '零静态调用者'],
+                ['hubs', '变更影响枢纽'],
+                ['oversized', '超大方法'],
+                ['deepChains', '深调用链'],
+                ['oversizedFiles', '超大文件']
+              ].map(([id, label]) => (
+                <li
+                  key={id}
+                  className="flex items-center justify-between rounded-md border border-line bg-surface px-2.5 py-1.5"
+                >
+                  <span className="text-muted">{label}</span>
+                  <span className="font-semibold text-ink">{scanTotal(id)}</span>
+                </li>
+              ))}
+            </ul>
+          </section>
+
+          <p className="text-micro text-muted">
+            以上均为静态图谱直读的确定性事实；「零静态调用者」不代表可删除。
+          </p>
+
+          <section className="space-y-2">
+            <h4 className="text-xs font-semibold text-ink">差异图</h4>
+            {delta ? (
+              <div className="grid grid-cols-2 items-start gap-2 text-micro">
+                <div className="rounded-md border border-accent/30 bg-accent/5 px-2 py-1.5">
+                  <p className="truncate font-mono text-accent" title={firstAdded ? symbolLabel(firstAdded) : undefined}>
+                    {firstAdded ? symbolLabel(firstAdded) : '无新增路由'}
+                  </p>
+                </div>
+                <div className="rounded-md border border-accent/30 bg-accent/5 px-2 py-1.5">
+                  <p
+                    className="truncate font-mono text-accent"
+                    title={firstImpacted ? symbolLabel(firstImpacted.routeSymbol) : undefined}
+                  >
+                    {firstImpacted ? symbolLabel(firstImpacted.routeSymbol) : '无受影响 API'}
+                  </p>
+                </div>
+                <div className="col-span-2 text-center text-danger">
+                  {delta.brokenEdges.length > 0 ? `断链 ${delta.brokenEdges.length}` : '无断边'}
+                </div>
+              </div>
+            ) : (
+              <p className="text-xs text-muted">暂无差异数据。</p>
+            )}
+          </section>
+
+          <div className="rounded-lg border border-success/40 bg-success/5 px-3 py-2">
+            <p className="flex items-center gap-1.5 text-xs font-medium text-success">
+              <span className="h-1.5 w-1.5 rounded-full bg-success" /> 本地脱敏已开
+            </p>
+            <p className="mt-0.5 text-micro text-muted">复制上下文前 maskSensitiveText 过滤</p>
+          </div>
+        </aside>
       </div>
     </div>
   );

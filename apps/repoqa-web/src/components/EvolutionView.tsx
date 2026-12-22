@@ -148,21 +148,24 @@ function DeadCodeCard({
   onNavigate?: (file: string, line: number) => void;
 }) {
   const orphans = result.blastRadius.orphanedSymbols;
-  if (orphans.length === 0) return null;
   return (
     <section data-testid="evolve-deadcode" className="rounded-md border border-line bg-surface p-3">
       <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted">
         死代码清单({orphans.length})
       </h3>
-      <ul className="space-y-1 text-xs">
-        {orphans.map((orphan) => (
-          <li key={`${orphan.filePath}:${orphan.line}:${orphan.name}`} className="flex items-center gap-2">
-            <input type="checkbox" className="h-3 w-3 accent-[var(--color-accent)]" readOnly />
-            <span className="text-ink">{orphan.name}</span>
-            <FileLink file={`${orphan.filePath}:${orphan.line}`} line={orphan.line} onNavigate={onNavigate} />
-          </li>
-        ))}
-      </ul>
+      {orphans.length === 0 ? (
+        <p className="text-xs text-muted">暂无死代码候选</p>
+      ) : (
+        <ul className="space-y-1 text-xs">
+          {orphans.map((orphan) => (
+            <li key={`${orphan.filePath}:${orphan.line}:${orphan.name}`} className="flex items-center gap-2">
+              <input type="checkbox" className="h-3 w-3 accent-[var(--color-accent)]" readOnly />
+              <span className="text-ink">{orphan.name}</span>
+              <FileLink file={`${orphan.filePath}:${orphan.line}`} line={orphan.line} onNavigate={onNavigate} />
+            </li>
+          ))}
+        </ul>
+      )}
     </section>
   );
 }
@@ -170,27 +173,30 @@ function DeadCodeCard({
 /** RiskChecklistCard — transaction decoupling + weak-convention risks. */
 function RiskCard({ result }: { result: ModuleEvolutionResult }) {
   const risks = result.risks ?? [];
-  if (risks.length === 0) return null;
   return (
     <section data-testid="evolve-risks" className="rounded-md border border-line bg-surface p-3">
       {/* 中英混排词不套 uppercase（浏览器会渲成 CHECKLIST，与 glossary L76 失配；
         toHaveTextContent 读 DOM 原文测不到——review P2 视觉项，A04 截图门兜底）。 */}
       <h3 className="mb-2 text-xs font-semibold tracking-wide text-muted">风险 Checklist</h3>
-      <ul className="space-y-2 text-xs">
-        {risks.map((risk, index) => (
-          <li key={index}>
-            <span
-              className={`mr-2 rounded px-1.5 py-0.5 text-micro font-semibold ${
-                risk.kind === 'transaction-warning' ? 'bg-warning/10 text-warning' : 'bg-accent/10 text-accent'
-              }`}
-            >
-              {risk.kind === 'transaction-warning' ? '事务解耦' : '惯例分歧'}
-            </span>
-            <span className="text-ink">{risk.message}</span>
-            {risk.suggestion && <p className="mt-0.5 pl-1 text-xs text-muted">建议:{risk.suggestion}</p>}
-          </li>
-        ))}
-      </ul>
+      {risks.length === 0 ? (
+        <p className="text-xs text-muted">暂无风险项</p>
+      ) : (
+        <ul className="space-y-2 text-xs">
+          {risks.map((risk, index) => (
+            <li key={index}>
+              <span
+                className={`mr-2 rounded px-1.5 py-0.5 text-micro font-semibold ${
+                  risk.kind === 'transaction-warning' ? 'bg-warning/10 text-warning' : 'bg-accent/10 text-accent'
+                }`}
+              >
+                {risk.kind === 'transaction-warning' ? '事务解耦' : '惯例分歧'}
+              </span>
+              <span className="text-ink">{risk.message}</span>
+              {risk.suggestion && <p className="mt-0.5 pl-1 text-xs text-muted">建议:{risk.suggestion}</p>}
+            </li>
+          ))}
+        </ul>
+      )}
     </section>
   );
 }
@@ -252,6 +258,21 @@ function StreamCard({
               🎯 {card.echo.resolvedTarget}
             </span>
           )}
+          {card.echo && (
+            <span className="shrink-0 rounded-full bg-subtle px-2 py-0.5 text-micro text-muted">
+              {card.echo.parsedBy === 'llm' ? 'LLM 解析' : '确定性解析'}
+            </span>
+          )}
+          {card.conflict && (
+            <span className="shrink-0 rounded-full bg-warning/10 px-2 py-0.5 text-micro font-medium text-warning">
+              惯例冲突 · {statusLabel(card.conflict.axis)}
+            </span>
+          )}
+          {card.conflict?.coverage && (
+            <span className="shrink-0 text-micro text-muted">
+              覆盖率 {card.conflict.coverage.match}/{card.conflict.coverage.total}
+            </span>
+          )}
           <span className="shrink-0 text-micro text-muted">{expanded ? '收起 ▲' : '展开 ▼'}</span>
         </button>
         {retryable && (
@@ -265,10 +286,21 @@ function StreamCard({
             {card.status === 'cancelled' ? '重新生成' : '重试'}
           </button>
         )}
+        {card.status === 'done' && (
+          <button
+            type="button"
+            data-testid="evolve-regenerate"
+            onClick={onRetry}
+            disabled={retrying}
+            className="mr-3 shrink-0 rounded border border-line bg-surface px-2 py-0.5 text-xs text-muted hover:border-accent hover:text-accent disabled:opacity-50"
+          >
+            重新生成
+          </button>
+        )}
       </div>
 
       {expanded && (
-        <div className="space-y-3 border-t border-line p-3">
+        <div className="space-y-2 border-t border-line p-2.5">
           {/* Intent echo + Correction Pill (target anchoring transparency) */}
           {card.echo && (
             <section data-testid="evolve-echo" className="text-xs">
@@ -369,22 +401,40 @@ function StreamCard({
           {/* Four artifact cards */}
           {card.result && (
             <>
-              <ConventionCard result={card.result} onNavigate={onNavigate} />
-              <PlacementCard result={card.result} onNavigate={onNavigate} />
-              <DeadCodeCard result={card.result} onNavigate={onNavigate} />
-              <RiskCard result={card.result} />
-              {card.mermaid && (
-                <section data-testid="evolve-diagram" className="rounded-md border border-line bg-surface p-3">
-                  <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted">
-                    改动目标(引擎编译产物)
-                  </h3>
-                  <MermaidDiagram
-                    code={card.mermaid}
-                    onNavigate={onNavigate}
-                    highlightNode={card.echo?.resolvedTarget ?? undefined}
-                  />
-                </section>
-              )}
+              <div className="grid gap-2 md:grid-cols-2">
+                <ConventionCard result={card.result} onNavigate={onNavigate} />
+                <PlacementCard result={card.result} onNavigate={onNavigate} />
+              </div>
+              <div className="grid gap-2 md:grid-cols-2">
+                <DeadCodeCard result={card.result} onNavigate={onNavigate} />
+                <RiskCard result={card.result} />
+              </div>
+              {(() => {
+                const targets = Array.from(
+                  new Set([
+                    ...(card.echo?.resolvedTarget ? [card.echo.resolvedTarget] : []),
+                    ...card.result.checklists.map(
+                      (item) => item.filePath.split(/[\\/]/).pop()?.replace(/\.[a-z0-9]+$/i, '') ?? item.filePath
+                    )
+                  ])
+                ).slice(0, 4);
+                if (targets.length === 0) return null;
+                return (
+                  <section data-testid="evolve-targets" className="text-xs">
+                    <p className="mb-1.5 font-semibold text-ink">改动目标</p>
+                    <div className="flex flex-wrap gap-2">
+                      {targets.map((target) => (
+                        <span
+                          key={target}
+                          className="rounded-full bg-accent/10 px-2.5 py-1 text-micro font-medium text-accent"
+                        >
+                          {target}
+                        </span>
+                      ))}
+                    </div>
+                  </section>
+                );
+              })()}
               {card.result.checklists.length > 0 && (
                 <section data-testid="evolve-checklists" className="rounded-md border border-line bg-surface p-3">
                   {/* Q5「EXTEND 语境作『方案·变更』小节」——按 intentType 收口，
@@ -405,6 +455,19 @@ function StreamCard({
                   </ul>
                 </section>
               )}
+              {card.mermaid && (
+                <section data-testid="evolve-diagram" className="rounded-md border border-line bg-surface p-3">
+                  <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted">
+                    影响示意图
+                  </h3>
+                  <MermaidDiagram
+                    code={card.mermaid}
+                    onNavigate={onNavigate}
+                    highlightNode={card.echo?.resolvedTarget ?? undefined}
+                  />
+                </section>
+              )}
+              <p className="text-micro text-muted">引擎编译产物 · 只读建议，未改动任何文件</p>
             </>
           )}
 
@@ -486,67 +549,124 @@ export function EvolutionView({ repo, session, onNavigate, client }: EvolutionVi
     : -1;
 
   return (
-    <div data-testid="evolution-view" className="flex-1 overflow-y-auto p-4">
-      <div className="mx-auto max-w-4xl space-y-4">
-        <header>
-          <h2 className="text-base font-semibold text-ink">规范演进</h2>
-          <p className="mt-0.5 text-xs text-muted">
-            要方案：给改动意图，产出落地建议与风险清单；引擎只读，改动由你执行
-          </p>
-          <p className="mt-0.5 truncate text-xs text-muted">
-            {repo.name}
-            {repo.commit ? ` · @ ${repo.commit}` : ''}
-            {cards.length > 0 ? ` · ${cards.length} 张方案卡` : ' · 方案流未开始'}
-          </p>
-          <ScenarioGuide
-            steps={[
-              '① 输入重构意图（如：给订单模块加导出 / 废弃某 Controller）',
-              '② 引擎扫描代码惯例冲突，防止越界改动',
-              '③ 产出方案清单、死代码清单与风险 Checklist；引擎只读，改动由你执行'
-            ]}
-          />
+    <div data-testid="evolution-view" className="flex-1 overflow-y-auto px-5 py-4">
+      <div className="mx-auto w-full max-w-[1080px] space-y-3">
+        <header className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <h2 className="text-lg font-semibold text-ink">规范演进</h2>
+            <p className="mt-0.5 text-xs text-muted">
+              要方案：给改动意图，产出落地建议与风险清单；引擎只读，改动由你执行
+            </p>
+          </div>
+          <div className="flex shrink-0 flex-col items-end gap-1">
+            <span className="rounded-full border border-accent/30 bg-accent/10 px-2.5 py-1 text-micro font-medium text-accent">
+              {cards.length > 0 ? `${cards.length} 张方案卡` : '方案流未开始'}
+            </span>
+            <span className="max-w-[240px] truncate text-micro text-muted">
+              {repo.name}
+              {repo.commit
+                ? ` · @ ${repo.commit.replace(/\+dirty$/, '').slice(0, 7)}`
+                : ''}
+            </span>
+          </div>
         </header>
 
-        <section className="rounded-md border border-line bg-surface p-3">
-          <label className="flex flex-col gap-2 text-xs text-muted">
-            {cards.length === 0
-              ? `演进意图(自然语言,如「${placeholder}」)`
-              : '继续追问(基于当前方案追加,新卡片进入同一方案流)'}
-            <textarea
-              data-testid="evolve-intent"
-              value={intent}
-              onChange={(e) => setIntent(e.target.value)}
-              rows={2}
-              className="rounded-md border border-line bg-surface px-2 py-1.5 text-xs text-ink outline-none focus:border-accent"
-              placeholder={
-                cards.length === 0 ? placeholder : '如:排查这次改动对调用方的影响'
-              }
-            />
-          </label>
-          <div className="mt-2 flex items-center gap-2">
-            <button
-              type="button"
-              data-testid="evolve-run"
-              onClick={() => deliver()}
-              disabled={running || !intent.trim()}
-              className="rounded-md bg-accent px-4 py-1.5 text-xs font-medium text-on-accent hover:bg-accent/90 disabled:opacity-50"
-            >
-              {running ? '方案生成中…' : cards.length === 0 ? '开始生成方案' : '追加方案'}
-            </button>
-            {/* C7 / AC1 — an in-flight run must be stoppable without waiting
-                for the pipeline; stopping never fabricates a completed card. */}
-            {running && (
+        <section
+          data-testid="evolve-intent-card"
+          className="rounded-lg border border-line bg-surface px-4 py-3"
+        >
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0 flex-1">
+              <p className="text-xs font-semibold text-accent">演进意图</p>
+              {latestCard ? (
+                <p className="mt-1 truncate text-sm font-medium text-ink">
+                  当前意图：{latestCard.intent}
+                </p>
+              ) : (
+                <label className="mt-1.5 flex flex-col gap-1 text-xs text-muted">
+                  {`演进意图(自然语言,如「${placeholder}」)`}
+                  <textarea
+                    data-testid="evolve-intent"
+                    value={intent}
+                    onChange={(e) => setIntent(e.target.value)}
+                    rows={1}
+                    className="min-h-8 w-full resize-none rounded-md border border-line bg-surface px-3 py-1.5 text-xs text-ink outline-none focus:border-accent"
+                    placeholder={placeholder}
+                  />
+                </label>
+              )}
+              <details className="mt-2 text-xs">
+                <summary className="cursor-pointer text-micro text-muted">使用说明</summary>
+                <ScenarioGuide
+                  steps={[
+                    '① 输入重构意图（如：给订单模块加导出 / 废弃某 Controller）',
+                    '② 引擎扫描代码惯例冲突，防止越界改动',
+                    '③ 产出方案清单、死代码清单与风险 Checklist；引擎只读，改动由你执行'
+                  ]}
+                />
+              </details>
+            </div>
+            <div className="flex shrink-0 items-center gap-2">
+              {/* C7 / AC1 — an in-flight run must be stoppable without waiting
+                  for the pipeline; stopping never fabricates a completed card. */}
+              {running && (
+                <button
+                  type="button"
+                  data-testid="evolve-cancel"
+                  onClick={() => cancel()}
+                  className="h-8 rounded-md border border-line bg-surface px-3 text-xs text-muted hover:border-warning hover:text-warning"
+                >
+                  停止
+                </button>
+              )}
               <button
                 type="button"
-                data-testid="evolve-cancel"
-                onClick={() => cancel()}
-                className="rounded-md border border-line bg-surface px-3 py-1.5 text-xs text-muted hover:border-warning hover:text-warning"
+                data-testid="evolve-run"
+                onClick={() => deliver()}
+                disabled={running || !intent.trim()}
+                className="h-8 rounded-md bg-accent px-4 text-xs font-semibold text-on-accent hover:bg-accent/90 disabled:opacity-50"
               >
-                停止
+                {running ? '方案生成中…' : cards.length === 0 ? '开始生成方案' : '追加方案'}
               </button>
-            )}
+            </div>
           </div>
         </section>
+
+        {latestCard && (
+          <section
+            data-testid="evolve-stage-bar"
+            className="rounded-lg border border-line bg-surface px-4 py-2.5"
+          >
+            <ol className="flex items-center gap-2 text-xs">
+              {STAGE_ORDER.map((stage, index) => {
+                const state = latestCard.stages[stage];
+                const done = state === 'done';
+                const active = state === 'running';
+                return (
+                  <li key={stage} className="flex min-w-0 flex-1 items-center gap-2">
+                    <span
+                      className={`grid h-5 w-5 shrink-0 place-items-center rounded-full text-micro font-semibold ${
+                        done
+                          ? 'bg-accent text-on-accent'
+                          : active
+                            ? 'border border-accent bg-accent/10 text-accent'
+                            : 'bg-subtle text-muted'
+                      }`}
+                    >
+                      {done ? '✓' : index + 1}
+                    </span>
+                    <span className={`truncate ${done || active ? 'text-ink' : 'text-muted'}`}>
+                      {STAGE_LABEL[stage]}
+                    </span>
+                    {index < STAGE_ORDER.length - 1 && (
+                      <span className="ml-auto shrink-0 text-muted">→</span>
+                    )}
+                  </li>
+                );
+              })}
+            </ol>
+          </section>
+        )}
 
         {/* Append-only plan stream — history collapsed, latest open. */}
         {cards.map((card, index) => {
@@ -571,6 +691,39 @@ export function EvolutionView({ repo, session, onNavigate, client }: EvolutionVi
           <p className="text-xs text-muted" data-testid="evolve-progress">
             {STAGE_LABEL[STAGE_ORDER[runningStageIndex]]}…
           </p>
+        )}
+
+        {latestCard && (
+          <section
+            data-testid="evolve-followup"
+            className="rounded-lg border border-line bg-surface px-4 py-3"
+          >
+            <div className="flex items-end gap-2">
+              <label className="flex min-w-0 flex-1 flex-col gap-1 text-xs text-muted">
+                继续追问
+                <textarea
+                  data-testid="evolve-intent"
+                  value={intent}
+                  onChange={(e) => setIntent(e.target.value)}
+                  rows={1}
+                  className="min-h-8 w-full resize-none rounded-md border border-line bg-surface px-3 py-1.5 text-xs text-ink outline-none focus:border-accent"
+                  placeholder="如:排查这次改动对调用方的影响"
+                />
+              </label>
+              <button
+                type="button"
+                data-testid="evolve-followup-submit"
+                onClick={() => deliver()}
+                disabled={running || !intent.trim()}
+                className="h-8 shrink-0 rounded-md bg-accent px-4 text-xs font-semibold text-on-accent hover:bg-accent/90 disabled:opacity-50"
+              >
+                追加新卡
+              </button>
+            </div>
+            <p className="mt-1 text-micro text-muted">
+              新卡片进入同一方案流，历史方案保持可回看。
+            </p>
+          </section>
         )}
       </div>
     </div>

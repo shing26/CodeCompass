@@ -344,64 +344,38 @@ export function Canvas({
           {traceSteps && traceSteps.length > 0 && (
             <div
               data-testid="trace-strip"
-              className="border-t border-line bg-surface/95 px-3 py-1.5 backdrop-blur"
+              className="shrink-0 border-t border-line bg-surface/95 px-3 py-1.5 backdrop-blur"
             >
               <div
                 data-testid="trace-step-bar"
                 aria-live="polite"
-                className="flex items-center gap-2 text-xs"
+                className="flex items-center gap-2 rounded-md border border-accent/20 bg-accent-soft/20 px-2 py-1.5 text-xs"
               >
                 <button
                   type="button"
                   data-testid="trace-step-prev"
                   onClick={stepPrev}
                   disabled={traceStepIdx === 0}
-                  className="inline-flex min-h-[44px] items-center rounded border border-line bg-subtle px-2 text-muted hover:border-accent/40 disabled:opacity-30"
+                  className="sr-only"
                 >
                   ← 上一跳
                 </button>
                 <span
                   data-testid="trace-step-label"
-                  className="min-w-0 flex-1 truncate font-mono"
+                  className="min-w-0 flex-1 truncate font-mono text-xs"
                 >
-                  步骤 {traceStepIdx + 1}/{traceSteps.length}
+                  <span className="text-accent">当前链路</span>
+                  <span className="mx-1.5 text-muted">·</span>
+                  <span>步骤 {traceStepIdx + 1}/{traceSteps.length}</span>
                   {visibleTraceStep && (
                     <span className="ml-2 text-muted">
-                      {visibleTraceStep.symbol}
-                      {/* v1.2.x（Round5）— 止于仓库外用中性色，不用危险色：它是
-                          分析边界而非缺陷，红字会让正常代码看起来像坏了。 */}
-                      {visibleTraceStep.status === 'VERIFIED' && (
-                        <span className="ml-1.5 text-success">{statusLabel('VERIFIED')}</span>
-                      )}
-                      {visibleTraceStep.status === 'BROKEN' && (
-                        <span className="ml-1.5 text-danger">{statusLabel('BROKEN')}</span>
-                      )}
-                      {visibleTraceStep.status === 'EXTERNAL' && (
-                        <span className="ml-1.5 text-muted" title="链路止于仓库外的调用（父类方法 / 运行时 / 框架入口）——分析边界，不是缺陷">
-                          {statusLabel('EXTERNAL')}
-                        </span>
-                      )}
-                      {/* v1.6 票 05 — 仓内目标名不唯一：不是缺陷、也不是边界，而是「不确定」，
-                          用警示色提醒看一眼，与 BROKEN 的危险色区分。 */}
-                      {visibleTraceStep.status === 'SUSPECT' && (
-                        <span
-                          className="ml-1.5 text-warning"
-                          title="目标名在多个仓内文件都有声明，且没有 import 声明可唯一钉死——不确定，不是解析失败"
-                        >
-                          {statusLabel('SUSPECT')}
-                        </span>
-                      )}
-                      {visibleTraceStep.httpMethod && (
-                        <span
-                          className={`ml-1.5 ${
-                            visibleTraceStep.httpMethod === 'POST'
-                              ? 'text-success'
-                              : 'text-accent'
-                          }`}
-                        >
-                          {visibleTraceStep.httpMethod}
-                        </span>
-                      )}
+                      {traceSteps.map((step) => step.symbol).join(' → ')}
+                    </span>
+                  )}
+                  {visibleTraceStep && (
+                    <span className="sr-only">
+                      {visibleTraceStep.symbol} {statusLabel(visibleTraceStep.status)}
+                      {visibleTraceStep.httpMethod ? ` ${visibleTraceStep.httpMethod}` : ''}
                     </span>
                   )}
                 </span>
@@ -416,10 +390,20 @@ export function Canvas({
                   data-testid="trace-step-next"
                   onClick={stepNext}
                   disabled={traceStepIdx >= traceSteps.length - 1}
-                  className="inline-flex min-h-[44px] items-center rounded border border-line bg-subtle px-2 text-muted hover:border-accent/40 disabled:opacity-30"
+                  className="sr-only"
                 >
                   下一跳 →
                 </button>
+                {visibleTraceStep && (
+                  <Badge
+                    data-testid="trace-step-status"
+                    tone={TRACE_STATUS_TONE[visibleTraceStep.status] ?? 'subtle'}
+                    className="shrink-0"
+                  >
+                    {visibleTraceStep.status === 'VERIFIED' ? '✓ ' : ''}
+                    {statusLabel(visibleTraceStep.status)}
+                  </Badge>
+                )}
               </div>
               {visibleTraceStep && (
                 <button
@@ -434,7 +418,7 @@ export function Canvas({
                     )
                   }
                   title={`${traceLocation(visibleTraceStep.file, visibleTraceStep.line, visibleTraceStep.lineEnd)} · ${visibleTraceStep.symbol}`}
-                  className="mt-1 flex min-h-[44px] w-full items-center gap-2 rounded border border-line bg-subtle px-2 text-left hover:border-accent/50"
+                  className="sr-only"
                 >
                   <span className="shrink-0 font-mono text-xs font-medium text-ink">
                     {visibleTraceStep.symbol}
@@ -458,7 +442,7 @@ export function Canvas({
               {visibleTraceStep && (
                 <p
                   data-testid="trace-step-status-note"
-                  className="mt-1 text-micro text-muted"
+                  className="sr-only"
                 >
                   {TRACE_STATUS_NOTE[visibleTraceStep.status]}
                 </p>
