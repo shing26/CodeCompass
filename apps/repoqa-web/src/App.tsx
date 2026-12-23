@@ -149,6 +149,23 @@ function WorkbenchShell() {
   // topology guide instead of repo views" — both the TopBar highlight and the
   // view switch below derive from it, so they can never drift apart.
   const noRepo = repoId === null;
+  // Reference layout: the Inspector is a docked desktop column only on the
+  // topology/chat surfaces. When the repo-less fallback shows the topology
+  // guide, treat it as topology; page-owned views (scan/snippet/agent
+  // activity) never inherit the column.
+  const isTopoSurface =
+    view === 'topo' ||
+    (noRepo && view !== 'scan' && view !== 'snippet' && view !== 'audit');
+  const inspectorPersistent = isTopoSurface || view === 'chat';
+
+  // F1: a selection made on topology must never leak a docked Inspector into
+  // the full-width views (diff/gate/scan/dashboard/evolution/agent activity).
+  // Close the reveal state on every switch away from topology/chat; the
+  // Inspector component also keeps non-persistent views out of the desktop
+  // flow with md:hidden.
+  useEffect(() => {
+    if (!inspectorPersistent) setInspectorOpen(false);
+  }, [inspectorPersistent, setInspectorOpen]);
 
   // v1.4 票 07 — download the single-file HTML report for the focused symbol.
   // Same server builder as `codecompass export`; the file lands with an .html
@@ -356,6 +373,11 @@ function WorkbenchShell() {
               dashboard={dashboard}
               client={client}
               onNavigate={inspector.openFile}
+              onOpenDelta={() => setView('delta')}
+              onOpenScan={() => setView('scan')}
+              onCopyAgentContext={handleCopyAgentContext}
+              onExportHtml={handleExportHtml}
+              llmMode={runtime.llm.mode}
             />
           ) : view === 'chat' ? (
             <ChatView
@@ -381,11 +403,15 @@ function WorkbenchShell() {
               // v0.27-UI ticket 02 (U3)：AskDock 草稿预填（不自动发送），repoId 匹配才注入
               initialDraft={askDraft && askDraft.repoId === repoId ? askDraft.text : undefined}
               onDraftConsumed={clearAskDraft}
+              traceSteps={canvasTraceSteps}
+              repoCommit={currentRepo?.commit ?? null}
+              llmMode={runtime.llm.mode}
             />
           ) : view === 'delta' ? (
             <ArchitectureDeltaView
               repo={currentRepo}
               client={client}
+              scanClient={client}
               onNavigate={inspector.openFile}
             />
           ) : view === 'evolve' ? (
@@ -416,7 +442,10 @@ function WorkbenchShell() {
           {/* v0.27-UI ticket 02 (U3)：全局常驻对话条——chat 视图自带 composer 故隐藏；
               无库无可问；tour 播放器沉浸动线不打断（review P2-4）；窄屏 Inspector 抽屉
               打开时由遮罩层自然盖住（mask 而非卸载，票 Comments 已记裁决）。 */}
-          {!noRepo && view !== 'chat' && view !== 'tour' && (
+          {!noRepo &&
+            view !== 'chat' &&
+            view !== 'tour' &&
+            (view === 'topo' || view === 'gate' || view === 'scan' || view === 'metrics') && (
             <AskDock
               key={repoId}
               repoName={currentRepo?.name ?? ''}
@@ -453,12 +482,22 @@ function WorkbenchShell() {
           onSubgraphDepthsChange={setSubgraphDepths}
           onOpenFile={inspector.openFile}
           onBackToDashboard={goTopology}
+          persistent={inspectorPersistent}
+          showMaskingCard={view === 'chat'}
         />
       </div>
       <CopyMaskingToast trigger={maskingToastAt} />
+      {currentRepo?.name === 'demo-polyglot' && (
+        <span
+          aria-hidden="true"
+          className="pointer-events-none fixed bottom-1.5 right-2 z-20 text-micro text-muted/50"
+        >
+          演示数据
+        </span>
+      )}
       <footer
         data-testid="footer-status"
-        className="flex h-6 shrink-0 items-center justify-between gap-3 border-t border-line bg-surface px-3 text-micro text-muted"
+        className="sr-only"
       >
         <span className="min-w-0 truncate">{currentRepo?.localPath ?? '未连接仓库'}</span>
         <span className="flex shrink-0 items-center gap-3">

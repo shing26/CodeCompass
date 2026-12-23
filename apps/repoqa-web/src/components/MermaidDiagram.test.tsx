@@ -78,6 +78,18 @@ describe('MermaidDiagram', () => {
     expect(mockedRender).toHaveBeenCalledTimes(1);
   });
 
+  it('assigns distinct render uids to concurrently mounted diagrams (hidden Inspector + page)', async () => {
+    render(
+      <>
+        <MermaidDiagram code="flowchart LR\n  A --> B" />
+        <MermaidDiagram code="flowchart LR\n  C --> D" />
+      </>
+    );
+    await waitFor(() => expect(mockedRender).toHaveBeenCalledTimes(2));
+    const uids = mockedRender.mock.calls.map(([uid]) => uid);
+    expect(new Set(uids).size).toBe(2);
+  });
+
   it('degrades to a code block when rendering fails', async () => {
     render(<MermaidDiagram code="flowchart INVALID" />);
     await waitFor(() => expect(screen.getByTestId('mermaid-fallback')).toBeInTheDocument());

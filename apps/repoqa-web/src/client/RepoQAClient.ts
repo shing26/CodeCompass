@@ -1173,6 +1173,8 @@ export class ChatMergeClient {
     const decoder = new TextDecoder();
     let buffer = '';
     let done: ChatTurnResult = { answer: '', citations: [], steps: 0, fallback: false };
+    let citations: ChatCitation[] = [];
+    let planCards: ChatPlanCard[] = [];
     for (;;) {
       const { value, done: streamDone } = await reader.read();
       if (streamDone) break;
@@ -1204,8 +1206,13 @@ export class ChatMergeClient {
           // ADR-0024 — 心跳只证明「服务端仍在线」；UI 不消费，也不得落入 error。
         } else if (event === 'regenerate' && handlers.onRegenerate) {
           handlers.onRegenerate();
-        } else if (event === 'plan' && handlers.onPlan) {
-          handlers.onPlan((payload.planCards as ChatPlanCard[]) ?? []);
+        } else if (event === 'citations' && Array.isArray(payload.citations)) {
+          citations = payload.citations as ChatCitation[];
+        } else if (event === 'plan') {
+          if (Array.isArray(payload.planCards)) {
+            planCards = payload.planCards as ChatPlanCard[];
+          }
+          handlers.onPlan?.(planCards);
         } else if (event === 'error') {
           // v0.27-B R3: previously this frame was silently dropped — the turn
           // resolved as an empty answer. Fail loud (with code) so ChatView
@@ -1222,8 +1229,12 @@ export class ChatMergeClient {
         } else if (event === 'done') {
           done = {
             answer: String(payload.answer ?? ''),
-            citations: (payload.citations as ChatCitation[]) ?? [],
-            planCards: (payload.planCards as ChatPlanCard[]) ?? [],
+            citations: Array.isArray(payload.citations)
+              ? (payload.citations as ChatCitation[])
+              : citations,
+            planCards: Array.isArray(payload.planCards)
+              ? (payload.planCards as ChatPlanCard[])
+              : planCards,
             steps: Number(payload.steps ?? 0),
             fallback: Boolean(payload.fallback)
           };

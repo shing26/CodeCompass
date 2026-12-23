@@ -8,12 +8,15 @@ import { statusLabel } from '../client/statusLabel';
 import type {
   ArchitectureDeltaReport,
   ArchitectureDeltaSymbol,
-  Repo
+  Repo,
+  ScanResult
 } from '../types';
 
 interface ArchitectureDeltaViewProps {
   repo: Repo | null;
   client: Pick<RepoQAClient, 'getArchitectureDelta'>;
+  /** Optional: the workbench passes the full client so the health bar can show real scan counts. */
+  scanClient?: Pick<RepoQAClient, 'getScan'>;
   /** v0.6 closeout: jump a delta node to the Inspector via code:// bindings. */
   onNavigate?: (file: string, line: number) => void;
 }
@@ -87,13 +90,15 @@ async function copyText(text: string): Promise<void> {
 }
 
 /** v0.6.0 — 架构差异工作台：base/head ref 的路由增删、断边与风险分级。 */
-export function ArchitectureDeltaView({ repo, client, onNavigate }: ArchitectureDeltaViewProps) {
+export function ArchitectureDeltaView({ repo, client, scanClient, onNavigate }: ArchitectureDeltaViewProps) {
   const [base, setBase] = useState('origin/main');
   const [head, setHead] = useState('HEAD');
   const [delta, setDelta] = useState<ArchitectureDeltaReport | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<{ message: string; detail?: string } | null>(null);
   const [copied, setCopied] = useState(false);
+  const [scan, setScan] = useState<ScanResult | null>(null);
+  const [scanAttempt, setScanAttempt] = useState(0);
 
   useEffect(() => {
     if (!copied) return;
@@ -107,6 +112,25 @@ export function ArchitectureDeltaView({ repo, client, onNavigate }: Architecture
   useEffect(() => {
     if (repo?.defaultBranch) setBase(repo.defaultBranch);
   }, [repo?.id, repo?.defaultBranch]);
+
+  useEffect(() => {
+    if (!repo || repo.status !== 'ready' || !scanClient) {
+      setScan(null);
+      return;
+    }
+    let cancelled = false;
+    scanClient
+      .getScan(repo.id)
+      .then((result) => {
+        if (!cancelled) setScan(result);
+      })
+      .catch(() => {
+        if (!cancelled) setScan(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [repo?.id, repo?.status, scanClient, scanAttempt]);
 
   // Ticket 14 (QA-05): an idle/indexing/error repo has no usable git history —
   // running the delta only produces a raw 400. Gate the action (button stays
@@ -193,15 +217,16 @@ export function ArchitectureDeltaView({ repo, client, onNavigate }: Architecture
   return (
     <div
       data-testid="architecture-delta"
-      className="workbench-grid flex-1 overflow-y-auto p-4"
+      className="workbench-grid custom-scroll flex-1 overflow-y-auto p-4"
     >
-      <div className="mx-auto max-w-4xl space-y-4">
-        <header className="flex items-start justify-between gap-3">
+      <div className="mx-auto max-w-5xl space-y-3">
+        <header className="grid grid-cols-[132px_minmax(0,1fr)_auto] items-start gap-3">
           <div className="min-w-0">
-            <h2 className="text-base font-semibold text-ink">Diff 影响面</h2>
+            <h2 className="whitespace-nowrap text-lg font-semibold text-ink">Diff 影响面</h2>
             <p className="mt-0.5 truncate text-xs text-muted">{repo.name}</p>
           </div>
           <ScenarioGuide
+            className="mt-0"
             steps={[
               '① 选基线与目标 Commit（base/head）',
               '② 生成差异：新增路由、断边与风险分级一目了然',
@@ -223,8 +248,8 @@ export function ArchitectureDeltaView({ repo, client, onNavigate }: Architecture
           </button>
         </header>
 
-        <section className="rounded-md border border-line bg-surface p-3">
-          <div className="grid gap-3 sm:grid-cols-[1fr_1fr_auto]">
+        <section className="rounded-md border border-line bg-surface p-2.5">
+          <div className="grid gap-2.5 sm:grid-cols-[1fr_1fr_auto]">
             <label className="flex flex-col gap-1 text-xs text-muted">
               基线引用
               <input
@@ -283,7 +308,7 @@ export function ArchitectureDeltaView({ repo, client, onNavigate }: Architecture
 
         {delta && (
           <>
-            <section className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            <section className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
               <span
                 data-testid="delta-added"
                 className="rounded-md border border-line bg-surface px-3 py-2 text-xs text-muted"
@@ -325,9 +350,9 @@ export function ArchitectureDeltaView({ repo, client, onNavigate }: Architecture
             {delta.mermaid && (
               <section
                 data-testid="delta-diagram"
-                className="rounded-md border border-line bg-surface p-3"
+                className="rounded-md border border-line bg-surface p-2.5"
               >
-                <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted">
+                <h3 className="mb-1.5 text-xs font-semibold tracking-wide text-muted">
                   差异图
                 </h3>
                 <MermaidDiagram code={delta.mermaid} onNavigate={onNavigate} />
@@ -440,17 +465,42 @@ export function ArchitectureDeltaView({ repo, client, onNavigate }: Architecture
               </section>
             )}
 
-            <section className="rounded-md border border-line bg-surface p-3">
-              <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted">
+            {scan && (
+              <section
+                data-testid="delta-code-health"
+                className="flex items-center gap-2 rounded-md border border-line bg-surface px-3 py-2 text-xs"
+              >
+                <strong className="shrink-0 text-ink">代码体检</strong>
+                {scan.buckets.map((bucket) => (
+                  <span
+                    key={bucket.id}
+                    className="rounded-full bg-subtle px-2 py-0.5 text-micro text-muted"
+                  >
+                    {statusLabel(bucket.id)} {bucket.total}
+                  </span>
+                ))}
+                <button
+                  type="button"
+                  data-testid="delta-rescan"
+                  onClick={() => setScanAttempt((value) => value + 1)}
+                  className="ml-auto shrink-0 rounded-md border border-line bg-surface px-2.5 py-1 text-xs text-muted hover:border-accent hover:text-accent"
+                >
+                  重新扫描
+                </button>
+              </section>
+            )}
+
+            <details className="rounded-md border border-line bg-surface px-3 py-2">
+              <summary className="cursor-pointer text-xs font-medium text-muted">
                 Markdown 报告
-              </h3>
+              </summary>
               <pre
                 data-testid="delta-markdown"
-                className="custom-scroll max-h-64 overflow-auto rounded-md border border-line bg-code px-3 py-2 font-mono text-xs leading-relaxed text-ink"
+                className="custom-scroll mt-2 max-h-64 overflow-auto rounded-md border border-line bg-code px-3 py-2 font-mono text-xs leading-relaxed text-ink"
               >
                 {markdown}
               </pre>
-            </section>
+            </details>
           </>
         )}
       </div>

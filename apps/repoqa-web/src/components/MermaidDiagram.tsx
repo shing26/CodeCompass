@@ -68,6 +68,14 @@ export function parseLabelBindings(code: string): Map<string, string> {
   return byLabel;
 }
 
+/**
+ * F1 regression: diagram ids must be unique across concurrently mounted
+ * diagrams (e.g. the docked Inspector's hidden subgraph plus a full-width
+ * Diff diagram). A per-instance counter restarted at `mmd-1` and made
+ * mermaid.render collide with the still-mounted hidden SVG.
+ */
+let diagramUid = 0;
+
 interface MermaidDiagramProps {
   code: string;
   onNavigate?: (file: string, line: number) => void;
@@ -155,7 +163,6 @@ export function MermaidDiagram({
   const naturalRef = useRef<{ w: number; h: number } | null>(null);
   const hitsRef = useRef<Element[]>([]);
   const dragRef = useRef<{ x: number; y: number; moved: boolean } | null>(null);
-  const uidRef = useRef(0);
   /**
    * v0.14 fix — the flash highlight must survive re-renders: centerOn()
    * triggers a view state update, and React then re-writes the injected
@@ -198,7 +205,7 @@ export function MermaidDiagram({
 
   useEffect(() => {
     let cancelled = false;
-    const uid = `mmd-${++uidRef.current}`;
+    const uid = `mmd-${++diagramUid}`;
     setSvgHtml(null);
     setFailed(false);
     setView(IDENTITY);

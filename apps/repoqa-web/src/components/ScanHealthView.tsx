@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import type { Repo, PrecisionSummary, RepoChunkRow, ScanResult } from '../types';
+import type { Repo, PrecisionSummary, RepoChunkRow, ScanBucket, ScanResult } from '../types';
 import type { RepoQAClient } from '../client/RepoQAClient';
 import { statusLabel } from '../client/statusLabel';
 import { Badge } from './ui/Badge';
@@ -24,6 +24,56 @@ const INDEXING_LABEL: Record<string, string> = {
 
 const BUCKET_REDLINE =
   '以上均为静态图谱直读的确定性事实；「零静态调用者」不代表可删除——是否该动、怎么动，交给「架构问答」里的证据分析。';
+
+function ScanBucketItems({
+  bucket,
+  onNavigate
+}: {
+  bucket: ScanBucket;
+  onNavigate: (file: string, line: number) => void;
+}) {
+  if (bucket.total === 0) {
+    return <p className="text-xs text-muted">本桶无候选。</p>;
+  }
+  return (
+    <ul className="space-y-0.5 font-mono text-xs">
+      {bucket.items.map((item) => (
+        <li
+          key={`${item.filePath}:${item.line}:${item.symbol}`}
+          data-testid="scan-item"
+          // v1.2 收口（评审 P2）— 引擎 detail 是英文判据串（"0 static
+          // callers"/"PageRank 0.43; in 5 / out 3"），不再进正文渲染
+          //（v0.30 用户可见文案中文纪律），挂 title 悬浮可达。
+          title={item.detail}
+          className="grid min-w-0 grid-cols-[minmax(110px,190px)_minmax(0,1fr)] items-center gap-x-3"
+        >
+          <span className="flex min-w-0 items-center gap-1.5">
+            <button
+              type="button"
+              data-testid="scan-item-node"
+              onClick={() => onNavigate(item.filePath, item.line)}
+              title={`${item.filePath}:${item.line}`}
+              className="min-w-0 truncate text-left font-semibold text-ink hover:text-accent"
+            >
+              {item.symbol}
+            </button>
+            {item.testOnly && (
+              <Badge data-testid="scan-test-only" tone="warning">
+                仅测试调用
+              </Badge>
+            )}
+          </span>
+          <span
+            className="min-w-0 truncate text-muted"
+            title={`${item.filePath}:${item.line}`}
+          >
+            {item.filePath}:{item.line}
+          </span>
+        </li>
+      ))}
+    </ul>
+  );
+}
 
 export function ScanHealthView({
   repo,
@@ -154,18 +204,41 @@ export function ScanHealthView({
   }
 
   const self = precision?.available ? precision.baseline.samples?.self : undefined;
+  const bucketById = new Map(scan?.buckets.map((bucket) => [bucket.id, bucket] as const) ?? []);
+  const bucketCard = (id: ScanBucket['id'], extraClass = '') => {
+    const bucket = bucketById.get(id);
+    if (!bucket) return null;
+    return (
+      <section
+        key={bucket.id}
+        data-testid={`scan-bucket-${bucket.id}`}
+        className={`rounded-lg border border-line bg-surface px-4 py-2 ${extraClass}`}
+      >
+        <header className="mb-1 flex flex-wrap items-center gap-2">
+          <h3 className="text-sm font-semibold text-accent">{statusLabel(bucket.id)}</h3>
+          <Badge data-testid={`scan-bucket-total-${bucket.id}`}>{bucket.total}</Badge>
+          {bucket.id === 'orphanedPublic' && bucket.wiredExcluded !== undefined && (
+            <span data-testid="scan-wired-excluded" className="text-micro text-muted">
+              另有 {bucket.wiredExcluded} 个零调用符号已按规则排除（外部装配入口，非本桶事实）
+            </span>
+          )}
+        </header>
+        <ScanBucketItems bucket={bucket} onNavigate={onNavigate} />
+      </section>
+    );
+  };
 
   return (
-    <section data-testid="scan-health" className="workbench-grid flex-1 overflow-y-auto p-4">
-      <div className="mx-auto max-w-4xl space-y-4">
+    <section data-testid="scan-health" className="workbench-grid flex-1 overflow-y-auto px-5 py-2">
+      <div className="mx-auto w-full space-y-1.5">
         <header className="flex items-center justify-between gap-2">
-          <h2 className="text-sm font-semibold text-ink">{repo.name} · 代码体检</h2>
+          <h2 className="text-lg font-semibold text-ink">{repo.name} · 代码体检</h2>
           <button
             type="button"
             data-testid="scan-refresh"
             onClick={retry}
             disabled={loading}
-            className="shrink-0 rounded-md border border-line bg-subtle px-2 py-1 text-xs text-muted hover:border-accent hover:text-accent disabled:opacity-50"
+            className="h-8 shrink-0 rounded-md border border-line bg-surface px-3 text-xs text-ink hover:border-accent hover:text-accent disabled:opacity-50"
           >
             重新扫描
           </button>
@@ -184,60 +257,13 @@ export function ScanHealthView({
 
         {scan && !loading && (
           <>
-            {scan.buckets.map((bucket) => (
-              <section
-                key={bucket.id}
-                data-testid={`scan-bucket-${bucket.id}`}
-                className="rounded-md border border-line bg-surface p-3"
-              >
-                <header className="mb-2 flex flex-wrap items-center gap-2">
-                  <h3 className="text-xs font-semibold uppercase tracking-wide text-accent">
-                    {statusLabel(bucket.id)}
-                  </h3>
-                  <Badge data-testid={`scan-bucket-total-${bucket.id}`}>{bucket.total}</Badge>
-                  {bucket.id === 'orphanedPublic' && bucket.wiredExcluded !== undefined && (
-                    <span data-testid="scan-wired-excluded" className="text-micro text-muted">
-                      另有 {bucket.wiredExcluded} 个零调用符号已按规则排除（外部装配入口，非本桶事实）
-                    </span>
-                  )}
-                </header>
-                {bucket.total === 0 ? (
-                  <p className="text-xs text-muted">本桶无候选。</p>
-                ) : (
-                  <ul className="space-y-0.5 font-mono text-xs">
-                    {bucket.items.map((item) => (
-                      <li
-                        key={`${item.filePath}:${item.line}:${item.symbol}`}
-                        data-testid="scan-item"
-                        // v1.2 收口（评审 P2）— 引擎 detail 是英文判据串（"0 static
-                        // callers"/"PageRank 0.43; in 5 / out 3"），不再进正文渲染
-                        //（v0.30 用户可见文案中文纪律），挂 title 悬浮可达。
-                        title={item.detail}
-                        className="flex min-w-0 items-center gap-2"
-                      >
-                        <button
-                          type="button"
-                          data-testid="scan-item-node"
-                          onClick={() => onNavigate(item.filePath, item.line)}
-                          title={`${item.filePath}:${item.line}`}
-                          className="min-w-0 truncate text-left text-ink hover:text-accent"
-                        >
-                          {item.symbol}
-                        </button>
-                        <span className="hidden shrink-0 text-muted sm:inline">
-                          {item.filePath}:{item.line}
-                        </span>
-                        {item.testOnly && (
-                          <Badge data-testid="scan-test-only" tone="warning">
-                            仅测试调用
-                          </Badge>
-                        )}
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </section>
-            ))}
+            {bucketCard('orphanedPublic')}
+            {bucketCard('hubs')}
+            <div className="grid gap-2 sm:grid-cols-2">
+              {bucketCard('oversized')}
+              {bucketCard('oversizedFiles')}
+            </div>
+            {bucketCard('deepChains')}
             <p data-testid="scan-redline" className="text-micro text-muted">
               {BUCKET_REDLINE}
             </p>
@@ -248,8 +274,8 @@ export function ScanHealthView({
             关键词/子串匹配、入库前已脱敏、不看语义相似度（v1.1 票 07 边界表述；
             全组件不出现「语义检索」字样）。 */}
         {scan && !loading && (
-          <section data-testid="scan-search" className="rounded-md border border-line bg-surface p-3">
-            <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-accent">
+          <section data-testid="scan-search" className="rounded-lg border border-line bg-surface px-4 py-2">
+            <h3 className="mb-1.5 text-sm font-semibold text-accent">
               检索命中原样查看
             </h3>
             <input
@@ -257,7 +283,7 @@ export function ScanHealthView({
               value={chunkQuery}
               onChange={(e) => setChunkQuery(e.target.value)}
               placeholder="输入关键词，例如：脱敏、分块、reindex"
-              className="w-full rounded-md border border-line px-2 py-1.5 text-sm text-ink outline-none focus:border-accent"
+              className="h-7 w-full rounded-md border border-line bg-surface px-3 text-xs text-ink outline-none focus:border-accent"
             />
             <p className="mt-1 text-micro text-muted">
               关键词/子串匹配 chunk 文本（入库前已脱敏）；不看语义相似度。
@@ -307,8 +333,14 @@ export function ScanHealthView({
           </section>
         )}
 
-        <section data-testid="scan-precision" className="rounded-md border border-line bg-surface p-3">
-          <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-accent">检索精度态势</h3>
+        <details data-testid="scan-precision" className="rounded-lg border border-line bg-surface">
+          <summary className="flex cursor-pointer list-none items-center gap-2 px-4 py-2 [&::-webkit-details-marker]:hidden">
+            <span className="text-sm font-semibold text-accent">检索精度态势</span>
+            <span aria-hidden className="ml-auto text-xs text-muted">
+              ▾
+            </span>
+          </summary>
+          <div className="px-4 pb-3">
           {precision?.available ? (
             <>
               {/* v1.2.x（Round5 R5-07）— 这组数字**恒为 CodeCompass 自仓基线**
@@ -355,7 +387,8 @@ export function ScanHealthView({
               {precision?.reason ?? '精度摘要不可用（仅在仓库内运行时可用）。'}
             </p>
           )}
-        </section>
+          </div>
+        </details>
       </div>
     </section>
   );

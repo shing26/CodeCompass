@@ -255,11 +255,11 @@ export function Sidebar({
   return (
     <aside
       data-testid="sidebar"
-      className={`custom-scroll fixed inset-y-0 left-0 z-40 w-[280px] overflow-y-auto border-r border-line bg-subtle transition-transform md:static md:z-auto md:shrink-0 md:translate-x-0 ${
+      className={`custom-scroll fixed inset-y-0 left-0 z-40 flex w-[280px] flex-col overflow-y-auto border-r border-line bg-surface transition-transform md:static md:z-auto md:w-[232px] md:shrink-0 md:translate-x-0 ${
         open ? 'translate-x-0' : '-translate-x-full'
       }`}
     >
-      <section className="border-b border-line p-3">
+      <section className="border-b border-line px-3 py-2">
         <input
           ref={searchRef}
           data-testid="sidebar-search"
@@ -268,12 +268,12 @@ export function Sidebar({
           onChange={(e) => setQuery(e.target.value)}
           placeholder="过滤路由与符号"
           aria-label="过滤路由与符号"
-          className="h-8 w-full rounded-md border border-line bg-surface px-2 text-sm text-ink outline-none focus:border-accent"
+          className="h-8 w-full rounded-md border border-line bg-surface px-2 text-xs text-ink outline-none focus:border-accent"
         />
       </section>
 
-      <section className="border-b border-line p-3">
-        <h2 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted">
+      <section className="border-b border-line px-3 py-2">
+        <h2 className="mb-1.5 text-xs font-semibold tracking-wide text-muted">
           快速导览
         </h2>
         {repoName && (
@@ -292,8 +292,8 @@ export function Sidebar({
         )}
       </section>
 
-      <section className="border-b border-line p-3">
-        <h2 data-testid="sidebar-evolution-head" className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted">
+      <section className="border-b border-line px-3 py-2">
+        <h2 data-testid="sidebar-evolution-head" className="mb-1 text-xs font-semibold tracking-wide text-muted">
           规范演进
         </h2>
         <button
@@ -307,10 +307,10 @@ export function Sidebar({
         </button>
       </section>
 
-      <section className="border-b border-line p-3">
+      <section className="border-b border-line px-3 py-2">
         <h2
           data-testid="routes-head"
-          className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted"
+          className="mb-1.5 text-xs font-semibold tracking-wide text-muted"
         >
           {/* V27-14 空态降噪：零数量不印「（0）」噪音，标题只留名。 */}
           接口{routeTotal > 0 && `（${routeTotal}）`}
@@ -365,9 +365,9 @@ export function Sidebar({
         </ul>
       </section>
 
-      <section className="p-3">
+      <section className="px-3 py-2">
         <div className="mb-2 flex items-center justify-between gap-2">
-          <h2 className="text-xs font-semibold uppercase tracking-wide text-muted">符号</h2>
+          <h2 className="text-xs font-semibold tracking-wide text-muted">符号</h2>
           <div className="flex shrink-0 items-center gap-2">
             <select
               data-testid="symbol-kind-filter"
@@ -576,6 +576,28 @@ export function Sidebar({
           </ul>
         )}
       </section>
+      <div className="mt-auto space-y-1.5 px-3 pb-3 pt-2">
+        <div className="rounded-lg border border-line bg-surface px-2.5 py-2">
+          <div className="flex items-center gap-1.5 text-xs font-semibold text-ink">
+            <span className="h-2 w-2 rounded-full bg-success" />
+            本地脱敏已开
+          </div>
+          <p className="mt-0.5 text-micro text-muted">出库前 maskSensitiveText 过滤</p>
+        </div>
+        <button
+          type="button"
+          data-testid="sidebar-command-palette"
+          onClick={() =>
+            window.dispatchEvent(
+              new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true })
+            )
+          }
+          className="flex h-9 w-full items-center justify-between rounded-lg border border-line bg-surface px-2.5 text-xs text-ink hover:border-accent/50"
+        >
+          <span>Ctrl K 命令面板</span>
+          <span className="text-micro text-muted">搜索符号…</span>
+        </button>
+      </div>
     </aside>
   );
 }
