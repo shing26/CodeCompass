@@ -5,6 +5,7 @@ import userEvent from '@testing-library/user-event';
 import { ChatView } from './ChatView';
 import { ApiError } from '../client/errorCodes';
 import type { RepoQAClient, ChatTurnResult } from '../client/RepoQAClient';
+import type { TraceStep } from '../types';
 import type { ChatHintEvent, ChatProgressEvent } from '../../../../packages/contracts/src/index';
 
 function makeChatClient(overrides: Partial<RepoQAClient['chat']> = {}): RepoQAClient['chat'] {
@@ -220,7 +221,10 @@ describe('ChatView layout completion (v0.27-UI ticket 01)', () => {
     const userBubble = screen.getByTestId('chat-messages').querySelector('.chat-msg.user');
     const assistantBubble = screen.getByTestId('chat-messages').querySelector('.chat-msg.assistant');
     expect(userBubble?.className).toMatch(/self-end/);
-    expect(userBubble?.className).toMatch(/bg-accent\/10/);
+    const userBubbleClasses = (userBubble?.className ?? '').split(/\s+/);
+    expect(userBubbleClasses).toContain('bg-accent');
+    expect(userBubbleClasses).toContain('text-on-accent');
+    expect(userBubbleClasses).not.toContain('bg-accent/10');
     await waitFor(() => expect(assistantBubble?.textContent).toContain('本轮结论'));
     expect(assistantBubble?.className).toMatch(/self-start/);
     expect(assistantBubble?.className).toMatch(/bg-surface/);
@@ -786,5 +790,120 @@ describe('B9-E 会话删除与标题即时刷新', () => {
       expect(screen.getByTestId('chat-error')).toHaveTextContent('该会话正在回答，稍后再删')
     );
     expect(screen.getByText('会话 A')).toBeInTheDocument();
+  });
+});
+
+describe('F2 visual alignment: bubble accent, per-turn chains, reverse-dependency chip', () => {
+  const traceSteps: TraceStep[] = [
+    { file: 'OwnerController.java', line: 19, symbol: 'list', status: 'VERIFIED' },
+    { file: 'OwnerService.java', line: 12, symbol: 'findAll', status: 'VERIFIED' },
+    { file: 'OwnerRepository.java', line: 6, symbol: 'selectOwners', status: 'VERIFIED' }
+  ];
+
+  it('renders an evidence chip for each assistant turn that carries a chain, not only the last turn', async () => {
+    const user = userEvent.setup();
+    let turn = 0;
+    renderChat(
+      { listSessions: vi.fn().mockResolvedValue([]) },
+      async () => {
+        turn += 1;
+        return {
+          answer: `带证据答案 ${turn}`,
+          citations: [
+            {
+              n: 1,
+              tool: 'codecompass_scan',
+              args: { repoId: 'repo-1', symbolOrMethod: `step${turn}` },
+              ms: 1
+            }
+          ],
+          steps: 1,
+          fallback: true
+        };
+      },
+      { traceSteps }
+    );
+
+    await user.click(await screen.findByTestId('chat-new-session'));
+    await user.type(screen.getByTestId('chat-question'), '第一问');
+    await user.click(screen.getByTestId('chat-send'));
+    await waitFor(() => expect(screen.getByText('带证据答案 1')).toBeInTheDocument());
+
+    await user.type(screen.getByTestId('chat-question'), '第二问');
+    await user.click(screen.getByTestId('chat-send'));
+    await waitFor(() => expect(screen.getByText('带证据答案 2')).toBeInTheDocument());
+
+    const chains = screen.getAllByTestId('chat-current-chain');
+    expect(chains).toHaveLength(2);
+    for (const chain of chains) {
+      expect(chain).toHaveTextContent('list');
+      expect(chain).toHaveTextContent('findAll');
+      expect(chain).toHaveTextContent('selectOwners');
+      expect(chain).toHaveTextContent('已验证');
+    }
+  });
+
+  it('does not fabricate a chain or reverse-dependency chip for a turn without evidence', async () => {
+    const user = userEvent.setup();
+    let turn = 0;
+    renderChat(
+      { listSessions: vi.fn().mockResolvedValue([]) },
+      async () => {
+        turn += 1;
+        return turn === 1
+          ? { answer: '无证据答案', citations: [], steps: 1, fallback: true }
+          : {
+              answer: '有证据答案',
+              citations: [
+                { n: 1, tool: 'codecompass_scan', args: { repoId: 'repo-1' }, ms: 1 }
+              ],
+              steps: 1,
+              fallback: true
+            };
+      },
+      { traceSteps }
+    );
+
+    await user.click(await screen.findByTestId('chat-new-session'));
+    await user.type(screen.getByTestId('chat-question'), '第一问');
+    await user.click(screen.getByTestId('chat-send'));
+    await waitFor(() => expect(screen.getByText('无证据答案')).toBeInTheDocument());
+
+    await user.type(screen.getByTestId('chat-question'), '第二问');
+    await user.click(screen.getByTestId('chat-send'));
+    await waitFor(() => expect(screen.getByText('有证据答案')).toBeInTheDocument());
+
+    expect(screen.getAllByTestId('chat-current-chain')).toHaveLength(1);
+    expect(screen.queryByTestId('chat-evidence-reverse-deps')).not.toBeInTheDocument();
+  });
+
+  it('renders a reverse-dependency chip only when a citation carries real reverse-dep data', async () => {
+    const user = userEvent.setup();
+    renderChat(
+      { listSessions: vi.fn().mockResolvedValue([]) },
+      async () => ({
+        answer: '带反向依赖答案',
+        citations: [
+          { n: 1, tool: 'codecompass_scan', args: { repoId: 'repo-1' }, ms: 1 },
+          {
+            n: 2,
+            tool: 'codecompass_diagnose',
+            args: { repoId: 'repo-1', reverseDependencyCount: 3 },
+            ms: 2
+          }
+        ],
+        steps: 1,
+        fallback: false
+      })
+    );
+
+    await user.click(await screen.findByTestId('chat-new-session'));
+    await user.type(screen.getByTestId('chat-question'), '谁在调用它？');
+    await user.click(screen.getByTestId('chat-send'));
+    await waitFor(() => expect(screen.getByText('带反向依赖答案')).toBeInTheDocument());
+
+    const chips = screen.getAllByTestId('chat-evidence-reverse-deps');
+    expect(chips).toHaveLength(1);
+    expect(chips[0]).toHaveTextContent('反向依赖 3');
   });
 });

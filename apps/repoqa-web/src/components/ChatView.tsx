@@ -69,6 +69,43 @@ interface ChatEntry {
   failureMessage?: string;
   /** 失败轮次的原始问题：用于一键回填与原地重试。 */
   question?: string;
+  /**
+   * Per-turn call-chain snapshot (F2). Captured when this turn completes with
+   * citations; turns without evidence keep it undefined and render no chain.
+   */
+  traceSteps?: TraceStep[];
+}
+
+/**
+ * F2: reverse-dependency evidence chip renderer. Citations may carry the
+ * static caller list/count from the tool payload under a few shapes; only
+ * surface the chip when one is actually present (never invent a count).
+ */
+export function reverseDependencyCountOf(citation: ChatCitation): number | null {
+  const args = citation.args as Record<string, unknown>;
+  const direct = citation as ChatCitation & {
+    reverseDependencies?: unknown;
+    reverseDependencyCount?: unknown;
+  };
+  const candidates: unknown[] = [
+    direct.reverseDependencyCount,
+    args.reverseDependencyCount,
+    args.reverseDepsCount,
+    args.dependentCount,
+    args.callerCount,
+    direct.reverseDependencies,
+    args.reverseDependencies,
+    args.reverseDeps,
+    args.dependents,
+    args.callers
+  ];
+  for (const candidate of candidates) {
+    if (typeof candidate === 'number' && Number.isFinite(candidate) && candidate >= 0) {
+      return candidate;
+    }
+    if (Array.isArray(candidate)) return candidate.length;
+  }
+  return null;
 }
 
 interface ChatSessionInfo {
@@ -320,6 +357,10 @@ export function ChatView(props: {
 }) {
   const { client, repoId, repoName, onNavigate, onBackToWorkbench, onSend, onOpenEvolution, initialDraft, onDraftConsumed, modelInfo, onSwitchModel, draftReady, onDismissDraftReady, traceSteps, repoCommit, llmMode } = props;
   const chatClient = client.chat;
+  const traceStepsRef = useRef<TraceStep[] | null | undefined>(traceSteps);
+  useEffect(() => {
+    traceStepsRef.current = traceSteps;
+  }, [traceSteps]);
   const [sessions, setSessions] = useState<ChatSessionInfo[]>([]);
   const [activeSession, setActiveSession] = useState<ChatSessionInfo | null>(null);
   const [entries, setEntries] = useState<ChatEntry[]>([]);
@@ -534,6 +575,7 @@ export function ChatView(props: {
                     content: '',
                     citations: undefined,
                     planCards: undefined,
+                    traceSteps: undefined,
                     streaming: true,
                     regenerating: false
                   }
@@ -589,6 +631,10 @@ export function ChatView(props: {
           return;
         }
         // 服务端净化后的最终答案回写屏幕（QA-01）；失败标记同时清除（AC3）。
+        const chainSnapshot =
+          done.citations && done.citations.length > 0 && traceStepsRef.current && traceStepsRef.current.length > 0
+            ? traceStepsRef.current
+            : undefined;
         setEntries((prev) =>
           prev.map((e) =>
             e.key === streamKey
@@ -597,6 +643,7 @@ export function ChatView(props: {
                   content: done.answer,
                   citations: done.citations,
                   planCards: done.planCards,
+                  traceSteps: chainSnapshot,
                   fallback: done.fallback,
                   streaming: false,
                   regenerating: false,
@@ -616,7 +663,7 @@ export function ChatView(props: {
             prev
               .map((entry) =>
                 entry.key === streamKey
-                  ? { ...entry, streaming: false, regenerating: false, failed: false, failureMessage: undefined }
+                  ? { ...entry, streaming: false, regenerating: false, failed: false, failureMessage: undefined, traceSteps: undefined }
                   : { ...entry, streaming: false, regenerating: false }
               )
               .filter((entry) => !(entry.role === 'assistant' && entry.content === '' && !entry.planCards?.length))
@@ -636,6 +683,7 @@ export function ChatView(props: {
                     regenerating: false,
                     failed: true,
                     failureMessage,
+                    traceSteps: undefined,
                     question: entry.question ?? message
                   }
                 : entry
@@ -686,11 +734,6 @@ export function ChatView(props: {
     setInput((prev) => prev || question);
     taRef.current?.focus();
   }, []);
-
-  const lastAssistantIndex = entries.reduce(
-    (last, entry, index) => (entry.role === 'assistant' ? index : last),
-    -1
-  );
 
   // Issue 23 场景承接（chat-merge Q1）：排障对话由 chat 承接，composer 即入口。
   // v0.27-UI ticket 01：骨架样式补全——这些 chat-* 类名自 chat-merge 起只存在于
@@ -834,10 +877,12 @@ export function ChatView(props: {
               <p className="text-xs">引擎只读，改动由你执行。</p>
             </div>
           )}
-          {entries.map((entry, entryIndex) => {
-            const isLastAssistant =
-              entry.role === 'assistant' && entryIndex === lastAssistantIndex;
-            const chainSteps = isLastAssistant && !entry.streaming ? traceSteps ?? [] : [];
+          {entries.map((entry) => {
+            // F2: render the chain from this turn's own data — never from a
+            // "last assistant" positional shortcut. Turns without a captured
+            // chain/evidence render no strip rather than a fabricated one.
+            const chainSteps =
+              entry.role === 'assistant' && !entry.streaming ? entry.traceSteps ?? [] : [];
             const chainVerified =
               chainSteps.length > 0 && chainSteps.every((step) => step.status === 'VERIFIED');
             return (
@@ -846,7 +891,7 @@ export function ChatView(props: {
               className={`chat-msg ${entry.role} flex max-w-[85%] flex-col rounded-lg px-3 py-2 text-sm leading-relaxed ${
                 entry.role === 'assistant'
                   ? 'self-start rounded-tl-none border border-line bg-surface text-ink'
-                  : 'self-end rounded-tr-none bg-accent/10 text-ink'
+                  : 'self-end rounded-tr-none bg-accent text-on-accent'
               }`}
             >
               {entry.role === 'assistant' ? (
@@ -897,15 +942,26 @@ export function ChatView(props: {
                             : typeof args.lineStart === 'number'
                               ? args.lineStart
                               : null;
+                        const reverseCount = reverseDependencyCountOf(citation);
                         return (
-                          <span
-                            key={citation.n}
-                            data-testid="chat-evidence-chip"
-                            className="max-w-full truncate rounded-full bg-subtle px-2 py-0.5 font-mono text-micro text-muted"
-                            title={citation.tool}
-                          >
-                            {file ? `${file}${line ? `:${line}` : ''}` : citation.tool}
-                          </span>
+                          <Fragment key={citation.n}>
+                            <span
+                              data-testid="chat-evidence-chip"
+                              className="max-w-full truncate rounded-full bg-subtle px-2 py-0.5 font-mono text-micro text-muted"
+                              title={citation.tool}
+                            >
+                              {file ? `${file}${line ? `:${line}` : ''}` : citation.tool}
+                            </span>
+                            {reverseCount !== null && (
+                              <span
+                                data-testid="chat-evidence-reverse-deps"
+                                className="rounded-full bg-subtle px-2 py-0.5 font-mono text-micro text-muted"
+                                title={citation.tool}
+                              >
+                                反向依赖 {reverseCount}
+                              </span>
+                            )}
+                          </Fragment>
                         );
                       })}
                       {repoCommit && (
@@ -958,7 +1014,7 @@ export function ChatView(props: {
                 <div className="chat-user-text whitespace-pre-wrap">{entry.content}</div>
               )}
             </div>
-            {isLastAssistant && chainSteps.length > 0 && (
+            {entry.role === 'assistant' && chainSteps.length > 0 && (
               <section
                 data-testid="chat-current-chain"
                 className="rounded-lg border border-line bg-surface px-3 py-2"
