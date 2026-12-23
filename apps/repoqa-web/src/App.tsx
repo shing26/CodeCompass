@@ -149,6 +149,23 @@ function WorkbenchShell() {
   // topology guide instead of repo views" — both the TopBar highlight and the
   // view switch below derive from it, so they can never drift apart.
   const noRepo = repoId === null;
+  // Reference layout: the Inspector is a docked desktop column only on the
+  // topology/chat surfaces. When the repo-less fallback shows the topology
+  // guide, treat it as topology; page-owned views (scan/snippet/agent
+  // activity) never inherit the column.
+  const isTopoSurface =
+    view === 'topo' ||
+    (noRepo && view !== 'scan' && view !== 'snippet' && view !== 'audit');
+  const inspectorPersistent = isTopoSurface || view === 'chat';
+
+  // F1: a selection made on topology must never leak a docked Inspector into
+  // the full-width views (diff/gate/scan/dashboard/evolution/agent activity).
+  // Close the reveal state on every switch away from topology/chat; the
+  // Inspector component also keeps non-persistent views out of the desktop
+  // flow with md:hidden.
+  useEffect(() => {
+    if (!inspectorPersistent) setInspectorOpen(false);
+  }, [inspectorPersistent, setInspectorOpen]);
 
   // v1.4 票 07 — download the single-file HTML report for the focused symbol.
   // Same server builder as `codecompass export`; the file lands with an .html
@@ -465,7 +482,7 @@ function WorkbenchShell() {
           onSubgraphDepthsChange={setSubgraphDepths}
           onOpenFile={inspector.openFile}
           onBackToDashboard={goTopology}
-          persistent={noRepo || view === 'topo' || view === 'chat'}
+          persistent={inspectorPersistent}
           showMaskingCard={view === 'chat'}
         />
       </div>

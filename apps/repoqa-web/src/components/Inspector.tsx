@@ -69,7 +69,7 @@ export interface InspectorProps extends Omit<InspectorState, 'symbolName'> {
   persistent?: boolean;
   /** Chat reference: a pinned local-masking status card closes the column. */
   showMaskingCard?: boolean;
-  /** Close the drawer (mobile); on desktop the close button is hidden. */
+  /** Close the drawer (mobile) or collapse the docked desktop column. */
   onClose: () => void;
   /** Issue 28: copy the Graph RAG agent context for the current file. */
   onCopyAgentContext?: () => void | Promise<void>;
@@ -162,6 +162,20 @@ export function Inspector({
 }: InspectorProps) {
   const language = useMemo(() => (file ? languageFor(file) : 'plaintext'), [file]);
   const { theme } = useTheme();
+  // F1: the docked desktop column keeps its reference default, but the close
+  // button must give desktop users a real way out. Re-opening or returning to
+  // a topology/chat surface restores the column.
+  const [desktopDismissed, setDesktopDismissed] = useState(false);
+  useEffect(() => {
+    if (open) setDesktopDismissed(false);
+  }, [open]);
+  useEffect(() => {
+    if (!persistent) setDesktopDismissed(false);
+  }, [persistent]);
+  const closeInspector = () => {
+    if (persistent) setDesktopDismissed(true);
+    onClose();
+  };
   const lineLabel =
     glow?.lineEnd && glow.lineEnd > glow.line
       ? `${glow.line} ~ ${glow.lineEnd}`
@@ -293,17 +307,18 @@ export function Inspector({
     return () => window.removeEventListener('keydown', onKeyDown, true);
   }, [open, onClose]);
 
+  const persistentPlacement = desktopDismissed
+    ? `md:hidden ${open ? 'translate-x-0' : 'translate-x-full'}`
+    : `md:static md:z-auto md:w-[350px] md:shrink-0 ${
+        open ? 'translate-x-0' : 'translate-x-full md:translate-x-0'
+      }`;
+  const overlayPlacement = `md:hidden ${open ? 'translate-x-0' : 'translate-x-full'}`;
+
   return (
     <aside
       data-testid="inspector"
-      className={`fixed inset-y-0 right-0 z-40 flex w-[85vw] max-w-sm flex-col border-l border-line bg-surface transition-transform md:static md:z-auto md:w-[350px] md:shrink-0 md:transition-transform ${
-        persistent
-          ? open
-            ? 'translate-x-0'
-            : 'translate-x-full md:translate-x-0'
-          : open
-            ? 'translate-x-0'
-            : 'translate-x-full md:hidden'
+      className={`fixed inset-y-0 right-0 z-40 flex w-[85vw] max-w-sm flex-col border-l border-line bg-surface transition-transform md:transition-transform ${
+        persistent ? persistentPlacement : overlayPlacement
       }`}
     >
       <div className="border-b border-line">
@@ -362,9 +377,9 @@ export function Inspector({
           <button
             type="button"
             data-testid="inspector-close"
-            onClick={onClose}
+            onClick={closeInspector}
             aria-label="收起检视器"
-            className="inline-flex h-8 items-center rounded px-1.5 text-sm text-muted hover:bg-subtle md:hidden"
+            className="inline-flex h-8 items-center rounded px-1.5 text-sm text-muted hover:bg-subtle"
           >
             ✕
           </button>

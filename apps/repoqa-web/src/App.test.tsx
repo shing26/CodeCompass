@@ -1536,3 +1536,138 @@ describe('v0.27-B R2: WS auto-reconnect after backend restart', () => {
     vi.unstubAllGlobals();
   });
 });
+
+describe('F1 regression: Inspector stays docked only on topology/chat surfaces', () => {
+  const f1Routes: RepoSymbol[] = [
+    {
+      id: 961,
+      repoId: 'repo-1',
+      kind: 'route',
+      name: 'getOwners',
+      filePath: 'f1/OwnerController.java',
+      lineStart: 12,
+      lineEnd: 15,
+      signature: null,
+      calls: null,
+      displayPath: '/api/owners'
+    }
+  ];
+
+  function f1Client() {
+    return makeClient({
+      listSymbols: vi.fn().mockResolvedValue(f1Routes),
+      getFileRaw: vi.fn().mockResolvedValue('class OwnerController {}')
+    });
+  }
+
+  beforeEach(() => {
+    window.history.replaceState(null, '', '/');
+  });
+  afterEach(() => {
+    window.history.replaceState(null, '', '/');
+  });
+
+  async function renderWithTopologySelection(user: ReturnType<typeof userEvent.setup>) {
+    render(<App client={f1Client()} />);
+    await selectRepo(user);
+    await waitFor(() => expect(screen.getByTestId('route-item')).toBeInTheDocument());
+    await user.click(screen.getByTestId('route-item'));
+    await waitFor(() => expect(screen.getByTestId('inspector')).toHaveClass('translate-x-0'));
+  }
+
+  const nonInspectorViews: Array<{
+    name: string;
+    viewTestId: string;
+    navigate: (user: ReturnType<typeof userEvent.setup>) => Promise<void>;
+  }> = [
+    {
+      name: 'Diff 影响面 tab',
+      viewTestId: 'architecture-delta',
+      navigate: async (user) => {
+        await user.click(screen.getByTestId('tab-delta'));
+      }
+    },
+    {
+      name: '变更审计 tab',
+      viewTestId: 'ci-gate',
+      navigate: async (user) => {
+        await user.click(screen.getByTestId('tab-gate'));
+      }
+    },
+    {
+      name: '体检 tab',
+      viewTestId: 'scan-health',
+      navigate: async (user) => {
+        await user.click(screen.getByTestId('tab-scan'));
+      }
+    },
+    {
+      name: '架构仪表盘 more menu',
+      viewTestId: 'dashboard',
+      navigate: async (user) => {
+        await user.click(screen.getByTestId('more-actions'));
+        await waitFor(() => expect(screen.getByTestId('more-menu')).toBeInTheDocument());
+        await user.click(screen.getByTestId('menu-metrics'));
+      }
+    },
+    {
+      name: '规范演进 sidebar entry',
+      viewTestId: 'evolution-view',
+      navigate: async (user) => {
+        await user.click(screen.getByTestId('sidebar-evolution'));
+      }
+    },
+    {
+      name: 'Agent 活动 more menu',
+      viewTestId: 'agent-activity-view',
+      navigate: async (user) => {
+        await user.click(screen.getByTestId('more-actions'));
+        await waitFor(() => expect(screen.getByTestId('more-menu')).toBeInTheDocument());
+        await user.click(screen.getByTestId('menu-agent-activity'));
+      }
+    }
+  ];
+
+  it.each(nonInspectorViews)(
+    '$name: selecting a node on topology never leaks the Inspector column',
+    async ({ viewTestId, navigate }) => {
+      const user = userEvent.setup();
+      await renderWithTopologySelection(user);
+      await navigate(user);
+      await waitFor(() => expect(screen.getByTestId(viewTestId)).toBeInTheDocument());
+
+      const inspector = screen.getByTestId('inspector');
+      expect(inspector).toHaveClass('md:hidden');
+      expect(inspector.className).not.toContain('md:w-[350px]');
+      expect(screen.queryByTestId('inspector-mask')).not.toBeInTheDocument();
+    }
+  );
+
+  it('desktop close button dismisses the docked Inspector and a new selection restores it', async () => {
+    const user = userEvent.setup();
+    await renderWithTopologySelection(user);
+
+    const inspector = screen.getByTestId('inspector');
+    expect(inspector.className).toContain('md:w-[350px]');
+    expect(inspector).not.toHaveClass('md:hidden');
+
+    await user.click(screen.getByTestId('inspector-close'));
+    await waitFor(() => expect(screen.getByTestId('inspector')).toHaveClass('md:hidden'));
+    expect(screen.queryByTestId('inspector-mask')).not.toBeInTheDocument();
+
+    await user.click(screen.getByTestId('route-item'));
+    await waitFor(() => expect(screen.getByTestId('inspector')).toHaveClass('translate-x-0'));
+    expect(screen.getByTestId('inspector')).not.toHaveClass('md:hidden');
+  });
+
+  it('chat keeps the docked Inspector column after a topology selection', async () => {
+    const user = userEvent.setup();
+    await renderWithTopologySelection(user);
+    await user.click(screen.getByTestId('tab-chat'));
+    await waitFor(() => expect(screen.getByTestId('chat-view')).toBeInTheDocument());
+
+    const inspector = screen.getByTestId('inspector');
+    expect(inspector).not.toHaveClass('md:hidden');
+    expect(inspector).toHaveClass('translate-x-0');
+  });
+});
