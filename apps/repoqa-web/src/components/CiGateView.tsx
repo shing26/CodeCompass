@@ -441,7 +441,7 @@ export function CiGateView({
   return (
     <div data-testid="ci-gate" className="workbench-grid flex-1 overflow-y-auto">
       <div className="flex min-h-full w-full items-start">
-        <div className="min-w-0 flex-1 space-y-3 px-4 py-4">
+        <div className="min-w-0 flex-1 space-y-2 px-4 py-2.5">
           <header className="flex items-start justify-between gap-3">
             <div className="min-w-0">
               <h2 className="whitespace-nowrap text-lg font-semibold text-ink">变更审计</h2>
@@ -473,7 +473,7 @@ export function CiGateView({
                 data-testid="ci-base"
                 value={base}
                 onChange={(e) => setBase(e.target.value)}
-                className="h-9 w-full rounded-md border border-line bg-surface px-3 font-mono text-xs text-ink outline-none focus:border-accent"
+                className="h-8 w-full rounded-md border border-line bg-surface px-3 font-mono text-xs text-ink outline-none focus:border-accent"
               />
             </label>
             <label className="flex min-w-0 flex-1 flex-col gap-1 text-xs text-muted">
@@ -482,7 +482,7 @@ export function CiGateView({
                 data-testid="ci-head"
                 value={head}
                 onChange={(e) => setHead(e.target.value)}
-                className="h-9 w-full rounded-md border border-line bg-surface px-3 font-mono text-xs text-ink outline-none focus:border-accent"
+                className="h-8 w-full rounded-md border border-line bg-surface px-3 font-mono text-xs text-ink outline-none focus:border-accent"
               />
             </label>
             {client && (
@@ -492,7 +492,7 @@ export function CiGateView({
                 onClick={handleRun}
                 disabled={!canRun}
                 title={repoNotReady ? notReadyHint : undefined}
-                className="h-9 shrink-0 rounded-md bg-accent px-5 text-xs font-semibold text-on-accent hover:bg-accent/90 disabled:opacity-50"
+                className="h-8 shrink-0 rounded-md bg-accent px-5 text-xs font-semibold text-on-accent hover:bg-accent/90 disabled:opacity-50"
               >
                 {running ? '执行中…' : '运行审计'}
               </button>
@@ -512,7 +512,7 @@ export function CiGateView({
           {needsReview && delta && (
             <section
               data-testid="audit-review-banner"
-              className="flex items-center gap-3 rounded-lg border border-warning/50 bg-warning/10 px-4 py-2.5 text-xs"
+              className="flex items-center gap-3 rounded-lg border border-warning/50 bg-warning/10 px-3 py-2 text-xs"
             >
               <span className="shrink-0 rounded-full bg-warning/20 px-2.5 py-1 font-semibold text-warning">
                 需复核
@@ -530,26 +530,26 @@ export function CiGateView({
           )}
 
           <section className="grid grid-cols-2 gap-2.5 sm:grid-cols-4" data-testid="audit-metrics">
-            <span data-testid="audit-added" className="rounded-lg border border-line bg-surface px-4 py-2.5">
-              <span className="block text-xl font-semibold leading-tight text-success">
+            <span data-testid="audit-added" className="rounded-lg border border-line bg-surface px-3 py-2">
+              <span className="block text-lg font-semibold leading-tight text-success">
                 {delta ? delta.addedRoutes.length : '—'}
               </span>
               <span className="text-xs text-muted">新增接口</span>
             </span>
-            <span data-testid="audit-removed" className="rounded-lg border border-line bg-surface px-4 py-2.5">
-              <span className="block text-xl font-semibold leading-tight text-danger">
+            <span data-testid="audit-removed" className="rounded-lg border border-line bg-surface px-3 py-2">
+              <span className="block text-lg font-semibold leading-tight text-danger">
                 {delta ? delta.removedRoutes.length : '—'}
               </span>
               <span className="text-xs text-muted">移除接口</span>
             </span>
-            <span data-testid="audit-broken" className="rounded-lg border border-line bg-surface px-4 py-2.5">
-              <span className="block text-xl font-semibold leading-tight text-warning">
+            <span data-testid="audit-broken" className="rounded-lg border border-line bg-surface px-3 py-2">
+              <span className="block text-lg font-semibold leading-tight text-warning">
                 {delta ? delta.brokenEdges.length : '—'}
               </span>
               <span className="text-xs text-muted">断裂边</span>
             </span>
-            <span data-testid="audit-impact" className="rounded-lg border border-line bg-surface px-4 py-2.5">
-              <span className="block text-xl font-semibold leading-tight text-accent">
+            <span data-testid="audit-impact" className="rounded-lg border border-line bg-surface px-3 py-2">
+              <span className="block text-lg font-semibold leading-tight text-accent">
                 {delta ? delta.impactedApis.length : '—'}
               </span>
               <span className="text-xs text-muted">受影响 API</span>
@@ -559,10 +559,10 @@ export function CiGateView({
           {delta && delta.addedRoutes.length > 0 && (
             <section
               data-testid="audit-added-card"
-              className="rounded-lg border border-line bg-surface px-4 py-3"
+              className="rounded-lg border border-line bg-surface px-3 py-2"
             >
-              <h3 className="mb-1.5 text-sm font-semibold text-success">新增路由</h3>
-              <ul className="space-y-1 font-mono text-xs">
+              <h3 className="mb-1 text-sm font-semibold text-success">新增路由</h3>
+              <ul className="space-y-0.5 font-mono text-xs">
                 {delta.addedRoutes.map((route) => (
                   <li key={`${route.file}:${route.lineStart}:${route.name}`}>
                     <span className="mr-2 text-success">+</span>
@@ -583,20 +583,24 @@ export function CiGateView({
           {delta && delta.brokenEdges.length > 0 && (
             <section
               data-testid="audit-broken-card"
-              className="rounded-lg border border-warning/40 bg-warning/5 px-4 py-3"
+              className="rounded-lg border border-warning/40 bg-warning/5 px-3 py-2"
             >
-              <div className="mb-1.5 flex items-center gap-2">
+              <div className="mb-1 flex items-center gap-2">
                 <h3 className="text-sm font-semibold text-warning">断边</h3>
                 <Badge tone="warning">{delta.brokenEdges.length} 条</Badge>
               </div>
-              <ul className="space-y-1 font-mono text-xs">
-                {delta.brokenEdges.map((edge, index) => (
-                  <li key={index} className="text-ink">
-                    <span className="mr-2 text-warning">~</span>
-                    调用方 {edge.from.file}:{edge.from.line} {edge.from.method} → 被调用方{' '}
-                    {edge.to.file}:{edge.to.line} {edge.to.method}
-                  </li>
-                ))}
+              <ul className="space-y-0.5 font-mono text-xs">
+                {delta.brokenEdges.map((edge, index) => {
+                  const edgeText = `调用方 ${edge.from.file}:${edge.from.line} ${edge.from.method} → 被调用方 ${edge.to.file}:${edge.to.line} ${edge.to.method}`;
+                  return (
+                    <li key={index} className="flex min-w-0 items-center gap-1 text-ink">
+                      <span className="shrink-0 text-warning">~</span>
+                      <span className="min-w-0 truncate" title={edgeText}>
+                        {edgeText}
+                      </span>
+                    </li>
+                  );
+                })}
               </ul>
             </section>
           )}
@@ -604,16 +608,18 @@ export function CiGateView({
           {delta && delta.impactedApis.length > 0 && (
             <section
               data-testid="audit-impact-card"
-              className="rounded-lg border border-accent/30 bg-accent/5 px-4 py-3"
+              className="rounded-lg border border-accent/30 bg-accent/5 px-3 py-2"
             >
-              <h3 className="mb-1.5 text-sm font-semibold text-accent">受影响 API</h3>
-              <ul className="space-y-1.5 font-mono text-xs">
+              <h3 className="mb-1 text-sm font-semibold text-accent">受影响 API</h3>
+              <ul className="space-y-0.5 font-mono text-xs">
                 {delta.impactedApis.map((api) => (
                   <li
                     key={`${api.routeSymbol.file}:${api.routeSymbol.lineStart}:${api.routeSymbol.name}`}
-                    className="flex flex-wrap items-center gap-2"
+                    className="flex min-w-0 items-center gap-2"
                   >
-                    <Badge tone={riskTone(api.riskLevel)}>{statusLabel(api.riskLevel)}</Badge>
+                    <span className="shrink-0">
+                      <Badge tone={riskTone(api.riskLevel)}>{statusLabel(api.riskLevel)}</Badge>
+                    </span>
                     <button
                       type="button"
                       onClick={() => onNavigate?.(api.routeSymbol.file, api.routeSymbol.lineStart)}
@@ -622,7 +628,7 @@ export function CiGateView({
                     >
                       {symbolLabel(api.routeSymbol)}
                     </button>
-                    <span className="text-muted">
+                    <span className="min-w-0 truncate text-muted">
                       ({api.affectedBySymbols.join(', ')})
                     </span>
                   </li>
@@ -634,7 +640,7 @@ export function CiGateView({
           {topChain && (
             <section
               data-testid="audit-current-chain"
-              className="flex items-center justify-between gap-2 rounded-lg border border-line bg-surface px-4 py-2.5"
+              className="flex items-center justify-between gap-2 rounded-lg border border-line bg-surface px-3 py-2"
             >
               <div className="min-w-0">
                 <p className="text-micro text-muted">
@@ -672,7 +678,7 @@ export function CiGateView({
           {llmMode === 'none' && (
             <p
               data-testid="audit-offline-note"
-              className="rounded-md border border-warning/40 bg-warning/10 px-4 py-2 text-xs text-warning"
+              className="rounded-md border border-warning/40 bg-warning/10 px-3 py-1.5 text-xs text-warning"
             >
               离线模式：调用链与符号索引由确定性代码分析生成，不依赖 LLM / API Key。
             </p>

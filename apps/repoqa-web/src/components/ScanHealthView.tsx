@@ -212,9 +212,9 @@ export function ScanHealthView({
       <section
         key={bucket.id}
         data-testid={`scan-bucket-${bucket.id}`}
-        className={`rounded-lg border border-line bg-surface px-4 py-2.5 ${extraClass}`}
+        className={`rounded-lg border border-line bg-surface px-4 py-2 ${extraClass}`}
       >
-        <header className="mb-1.5 flex flex-wrap items-center gap-2">
+        <header className="mb-1 flex flex-wrap items-center gap-2">
           <h3 className="text-sm font-semibold text-accent">{statusLabel(bucket.id)}</h3>
           <Badge data-testid={`scan-bucket-total-${bucket.id}`}>{bucket.total}</Badge>
           {bucket.id === 'orphanedPublic' && bucket.wiredExcluded !== undefined && (
@@ -229,8 +229,8 @@ export function ScanHealthView({
   };
 
   return (
-    <section data-testid="scan-health" className="workbench-grid flex-1 overflow-y-auto px-5 py-3">
-      <div className="mx-auto w-full space-y-2">
+    <section data-testid="scan-health" className="workbench-grid flex-1 overflow-y-auto px-5 py-2">
+      <div className="mx-auto w-full space-y-1.5">
         <header className="flex items-center justify-between gap-2">
           <h2 className="text-lg font-semibold text-ink">{repo.name} · 代码体检</h2>
           <button
@@ -259,7 +259,7 @@ export function ScanHealthView({
           <>
             {bucketCard('orphanedPublic')}
             {bucketCard('hubs')}
-            <div className="grid gap-3 sm:grid-cols-2">
+            <div className="grid gap-2 sm:grid-cols-2">
               {bucketCard('oversized')}
               {bucketCard('oversizedFiles')}
             </div>
@@ -274,8 +274,8 @@ export function ScanHealthView({
             关键词/子串匹配、入库前已脱敏、不看语义相似度（v1.1 票 07 边界表述；
             全组件不出现「语义检索」字样）。 */}
         {scan && !loading && (
-          <section data-testid="scan-search" className="rounded-lg border border-line bg-surface px-4 py-2.5">
-            <h3 className="mb-2 text-sm font-semibold text-accent">
+          <section data-testid="scan-search" className="rounded-lg border border-line bg-surface px-4 py-2">
+            <h3 className="mb-1.5 text-sm font-semibold text-accent">
               检索命中原样查看
             </h3>
             <input
@@ -283,7 +283,7 @@ export function ScanHealthView({
               value={chunkQuery}
               onChange={(e) => setChunkQuery(e.target.value)}
               placeholder="输入关键词，例如：脱敏、分块、reindex"
-              className="h-8 w-full rounded-md border border-line bg-surface px-3 text-xs text-ink outline-none focus:border-accent"
+              className="h-7 w-full rounded-md border border-line bg-surface px-3 text-xs text-ink outline-none focus:border-accent"
             />
             <p className="mt-1 text-micro text-muted">
               关键词/子串匹配 chunk 文本（入库前已脱敏）；不看语义相似度。
@@ -334,7 +334,7 @@ export function ScanHealthView({
         )}
 
         <details data-testid="scan-precision" className="rounded-lg border border-line bg-surface">
-          <summary className="flex cursor-pointer list-none items-center gap-2 px-4 py-2.5 [&::-webkit-details-marker]:hidden">
+          <summary className="flex cursor-pointer list-none items-center gap-2 px-4 py-2 [&::-webkit-details-marker]:hidden">
             <span className="text-sm font-semibold text-accent">检索精度态势</span>
             <span aria-hidden className="ml-auto text-xs text-muted">
               ▾
