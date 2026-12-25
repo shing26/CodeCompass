@@ -46,9 +46,11 @@ ENV MHW_DATA_DIR=/data
 # container the port mapping (-p) targets the container's eth0 — a 127.0.0.1
 # listener there is unreachable from the host — so the image opts into the
 # documented escape. Exposure control stays with whoever publishes the port.
-# CAUTION: with `docker run --network host` there is no -p gatekeeper — the
-# workbench becomes reachable (and LAN-visible with zero auth) directly on the
-# host's interfaces. Only use host networking on trusted machines/networks.
+# CAUTION: do NOT run the image with `--network host` (or Docker host
+# networking). The image has no auth and MHW_CP_HOST=0.0.0.0 binds all
+# interfaces, so host networking would expose the workbench on all host
+# interfaces without the -p gatekeeper. Publish it on loopback only, e.g.
+# `-p 127.0.0.1:43110:43110`.
 ENV MHW_CP_HOST=0.0.0.0
 EXPOSE 43110
 VOLUME ["/data"]
