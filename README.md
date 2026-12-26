@@ -263,7 +263,9 @@ npm run dev   # vite dev server → http://localhost:5173（API 走 43110）
 docker compose up --build
 ```
 
-`docker-compose.yml` 将当前目录**只读挂载**到容器内 `/repo`（容器拿不到源码写权限），导入结果存命名卷 `codecompass-data`，服务暴露在 `http://localhost:43110`。
+`docker-compose.yml` 将当前目录**只读挂载**到容器内 `/repo`（容器拿不到源码写权限），导入结果存命名卷 `codecompass-data`，服务暴露在 `http://localhost:43110`。compose 仅把 43110 发布到宿主机回环地址 `127.0.0.1`（`127.0.0.1:43110:43110`）。
+
+> **安全提示**：不要使用 `--network host`（包括 `docker run --network host` 或其他 host networking 模式）。镜像内通过 `MHW_CP_HOST=0.0.0.0` 绑定容器全部接口且控制面无鉴权；使用 host networking 会让 workbench 直接暴露在宿主机所有网卡上。
 
 ### 数据与备份
 

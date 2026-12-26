@@ -7,7 +7,8 @@ services:
     build: .
     image: codecompass:local
     ports:
-      - "43110:43110"
+      # Publish the unauthenticated workbench on loopback only.
+      - "127.0.0.1:43110:43110"
     environment:
       MHW_DATA_DIR: /data
     volumes:
