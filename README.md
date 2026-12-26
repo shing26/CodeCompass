@@ -8,14 +8,14 @@
 
 > **产品面（唯一权威，ADR-0021）**：**MCP 17 工具 + CLI 是对外承诺面**；Web 工作台是维护者自己的 **dogfooding 驾驶舱与演示面**（内部工具，不是并列的第二产品，不作为对外承诺）。新想法只有两条通道：增强事实面并说清降低哪类误报/提升哪类精度，或改驾驶舱并说清维护者日常怎么用——都答不上来就不做。
 
-[![Version](https://img.shields.io/badge/version-1.11.0_main-blue.svg?style=flat-square)](https://github.com/shing26/CodeCompass/releases)
+[![Version](https://img.shields.io/badge/version-1.11.0_master-blue.svg?style=flat-square)](https://github.com/shing26/CodeCompass/releases)
 [![CI](https://github.com/shing26/CodeCompass/actions/workflows/ci.yml/badge.svg)](https://github.com/shing26/CodeCompass/actions/workflows/ci.yml)
 [![Node](https://img.shields.io/badge/node-%3E%3D24-339933.svg?style=flat-square&logo=node.js&logoColor=white)](https://nodejs.org/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.x-3178c6.svg?style=flat-square&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 [![React](https://img.shields.io/badge/React-19-61dafb.svg?style=flat-square&logo=react&logoColor=black)](https://react.dev/)
 [![MCP](https://img.shields.io/badge/MCP-17%20tools-8b5cf6.svg?style=flat-square)](https://modelcontextprotocol.io/)
 [![ADR](https://img.shields.io/badge/ADRs-24%20records-f59e0b.svg?style=flat-square)](#adr)
-[![Tests](https://img.shields.io/badge/tests-117%20TS%20files-10b981.svg?style=flat-square)](#quality)
+[![Tests](https://img.shields.io/badge/tests-118%20TS%20files-10b981.svg?style=flat-square)](#quality)
 [![npm](https://img.shields.io/badge/npm-%40codecompass%2Fcli%201.10.0-cb3837.svg?style=flat-square&logo=npm&logoColor=white)](https://www.npmjs.com/package/@codecompass/cli)
 [![License](https://img.shields.io/badge/license-MIT-gray.svg?style=flat-square)](./LICENSE)
 
@@ -327,7 +327,7 @@ CodeCompass 原生支持 **Model Context Protocol**（stdio / JSON-RPC），可�
 
 ### 版本实情（重要）
 
-npm registry 上 `@codecompass/cli` 最新为 **1.10.0**（2026-11-02 发布；structuredContent + outputSchema 批，见 CHANGELOG）；`main` 分支已到 **1.11.0**（索引新鲜度批），但尚未打 tag / 上架。上架节奏：0.31.0 → 1.4.0 → 1.5.0 → 1.7.0 → 1.8.0 → 1.9.0 → **1.10.0**；**1.4.1 / 1.4.2 / 1.5.1 / 1.6.0 只有 git tag，未单独上架**。本仓库工作树 = `main` 的 1.11.0，比 npm 上架版多一档 freshness 能力。`npx -y @codecompass/cli mcp /path/to/your/repo` 即得 npm 版的全部 17 个工具；要用 1.11.0 的 freshness，按上文 clone + `npm run build` 后：
+npm registry 上 `@codecompass/cli` 最新为 **1.10.0**（2026-11-02 发布；structuredContent + outputSchema 批，见 CHANGELOG）；`master` 分支已到 **1.11.0**（索引新鲜度批），但尚未打 tag / 上架。上架节奏：0.31.0 → 1.4.0 → 1.5.0 → 1.7.0 → 1.8.0 → 1.9.0 → **1.10.0**；**1.4.1 / 1.4.2 / 1.5.1 / 1.6.0 只有 git tag，未单独上架**。本仓库工作树 = `master` 的 1.11.0，比 npm 上架版多一档 freshness 能力。`npx -y @codecompass/cli mcp /path/to/your/repo` 即得 npm 版的全部 17 个工具；要用 1.11.0 的 freshness，按上文 clone + `npm run build` 后：
 
 ```bash
 node bin/codecompass.js mcp /path/to/your/repo
@@ -382,11 +382,11 @@ codecompass install --ide all   # 一键写入 6 家 IDE 的 MCP 配置
 ## 🧪 工程质量与测试门禁
 
 ```text
-测试套件（vitest，Node 24 本机实跑，2026-12-08）：
-  services/control-plane     948 tests / 73 files
-  apps/repoqa-web            521 tests / 43 files
+测试套件（vitest，Node 24 本机实跑，2026-12-27）：
+  services/control-plane     957 tests / 74 files
+  apps/repoqa-web            543 tests / 43 files
   packages/bridge-adapters    26 tests /  1 file
-  合计                      1495 tests / 117 files（测试与源码同位放置）
+  合计                      1526 tests / 118 files（测试与源码同位放置）
 ```
 
 - **确定性断言**：针对「伪造调用链」测试集设立回归锁定，确保已知模式无漏判、无误判；
@@ -396,7 +396,7 @@ codecompass install --ide all   # 一键写入 6 家 IDE 的 MCP 配置
 - **精度工程**：`npm run precision` 对 self / lazygit / petclinic 三仓孤儿数一条命令复跑，`--ratchet` 冻结基线棘轮；基准报表见 [`docs/benchmark.md`](./docs/benchmark.md)；
 - **CI**：`ci.yml`（typecheck + 单测 + e2e gate）、`release.yml`、`architecture-diff.yml`；v1.4.0 tag 已推（`9488758`，CI / Release 双绿）。
 
-> **本机实跑备注**：上表为 2026-12-08 在 Node 24 本机全量实跑的结果。在负载异常的机器上（如系统盘将满、换页严重），个别 5s/15s 超时类用例会瞬时失败（git daemon 拉起、eval harness、incident 传输），失败集随负载浮动、复跑可绿——本次首次全量跑 control-plane 时 `get_pr_impact` 一条 5s 超时用例瞬时失败，单独复跑该文件 64/64 通过，整体复跑 948/948 通过；v1.10.0 历史收口基线为控制面 931 / web 444 / bridge 26、e2e 74/0（见 `CHANGELOG.md` 与 `HANDOFF.md`）。
+> **本机实跑备注**：上表为 2026-12-27 在 `master`（`bf6eb56`）上以 Node 24（v24.15.0）+ vitest 3.2.7 全量实跑的结果。全新 worktree 首次跑 control-plane 时 `export-artifact.test.ts` 的 mermaid 运行时定位用例因 `apps/repoqa-web` 依赖尚未装齐而失败（1 failed / 956 passed），补装该 workspace 依赖后全量复跑 957/957、web 543/543、bridge 26/26 全部通过。在负载异常的机器上（如系统盘将满、换页严重），个别 5s/15s 超时类用例仍可能瞬时失败（git daemon 拉起、eval harness、incident 传输），失败集随负载浮动、复跑可绿；v1.10.0 历史收口基线为控制面 931 / web 444 / bridge 26、e2e 74/0（见 `CHANGELOG.md` 与 `HANDOFF.md`）。
 
 运行全量测试：
 
@@ -432,9 +432,9 @@ npm run e2e         # Python 端到端门禁（需先 npm run build）
 - [x] **v1.8.0**：chat 流式可感知——服务端 `progress`/`hint`/`heartbeat`（5s 心跳、15s/45s 慢提示、180s 硬超时）+ ChatView 进度行/慢提示 + CLI REPL 进度（ADR-0024）；R5-05 销项
 - [x] **v1.9.0**：MCP 协议人体工学批——17 工具签名零变化，annotations（15 只读 / remove_repo destructive / index_repo 非幂等）、isError 结构化错误契约（四种机器可读错误码 + 恢复 hint）、索引进度 `notifications/progress`（ADR-0016 轮询仍为权威）、`GET /api/audit/mcp/summary` + 驾驶舱「Agent 活动」视图（agent 用量第一次可被维护者看见）；明确拒绝 sampling、deferred structuredContent
 - [x] **v1.10.0**：structuredContent + outputSchema（v1.9 票 05 解冻）——17 工具声明 outputSchema（单一注册表 `mcp/output-schemas.ts`，SDK 硬校验成功结果）、structuredContent 由掩码后文本反序列化（R1 双通道构造性成立，文本通道逐字节不变）、trace_call_chain 数组的 `{items}` 包装、conformance 探针 ⑦（可对任意实现跑）
-- [x] **v1.11.0（main，未发布）**：CC-2 索引新鲜度——17 个 MCP 工具结果携带 freshness（fresh/stale/dirty/unknown + indexedCommit/indexedAt/headCommit/checkedAt）；16 个对象工具顶层、list_repos 按 repoId、trace_call_chain 放 _meta；repos.indexed_at 在 ready 时写入
+- [x] **v1.11.0（master，未发布）**：CC-2 索引新鲜度——17 个 MCP 工具结果携带 freshness（fresh/stale/dirty/unknown + indexedCommit/indexedAt/headCommit/checkedAt）；16 个对象工具顶层、list_repos 按 repoId、trace_call_chain 放 _meta；repos.indexed_at 在 ready 时写入
 
-当前版本：`v1.11.0`（`main`，未发布；版本单一源 `services/control-plane/src/version.ts`，CHANGELOG 含 0.5.x–1.11.0 完整条目）。npm 与 Release 的对外最新版仍是 `v1.10.0`。
+当前版本：`v1.11.0`（`master`，未发布；版本单一源 `services/control-plane/src/version.ts`，CHANGELOG 含 0.5.x–1.11.0 完整条目）。npm 与 Release 的对外最新版仍是 `v1.10.0`。
 
 ---
 
