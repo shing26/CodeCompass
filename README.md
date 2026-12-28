@@ -31,7 +31,7 @@
 
 > 全部为本机**真实渲染**（非示意图）：演示 fixture 为 Java Spring + TypeScript + Python 混合仓（两次提交）。UI 变更后用 `node scripts/smoke/readme-shots.mjs` 重新生成。
 
-**确定性调用链**——点任一入口展开全链，逐跳 `file:line` 锚点，步骤条逐跳导航，断链显式标记：
+**确定性调用链**——点任一入口展开全链，逐跳 `file:line` 锚点，链路卡片直达 Inspector 源码，步骤条显示当前链路与验证状态，断链显式标记：
 
 <img src=".github/assets/callchain.png" alt="确定性调用链" width="100%" />
 
@@ -139,7 +139,7 @@ CodeCompass 的立场是「**精确检索工具，不是理解工具**」：把 
 - 字段：`name`（必填）、`baseUrl`（OpenAI 兼容端点，自动补 `/chat/completions`）或 `url`（完整端点，优先）、`model`、`apiKeyEnv`（**只写环境变量名，不写密钥本身**）；
 - 未在文件里出现 `default` 时会自动补上；`baseUrl` / `model` / key 缺省时回落到同名 `REPOQA_LLM_*` / `COPILOT_LLM_*` 环境变量；
 - 完整示例见 [`docs/llm-profiles.example.json`](docs/llm-profiles.example.json)；
-- 切换在顶栏模型胶囊完成，**热切换不重启进程、不断连接**，每次切换写入会话日志。
+- 切换在架构问答页会话栏的「模型设置」下拉完成，**热切换不重启进程、不断连接**，每次切换写入会话日志。
 
 ### 7. 韧性与自诊断
 
